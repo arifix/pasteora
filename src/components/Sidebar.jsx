@@ -2,7 +2,7 @@ import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import { MOCK_COUNTS, MOCK_TOTAL } from "../lib/mockData";
 import { Trash2, Plus } from "lucide-react";
 
-export function Sidebar({ filter, onFilterChange, onClearAll, onPaste }) {
+export function Sidebar({ filter, onFilterChange, onClearAll, onPaste, count }) {
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-zinc-200/80 bg-white/60">
       <div className="px-3 pt-5 pb-3">
@@ -70,7 +70,7 @@ export function Sidebar({ filter, onFilterChange, onClearAll, onPaste }) {
             Total
           </span>
           <span className="text-[11px] font-medium tabular-nums text-zinc-500">
-            {MOCK_TOTAL}
+            {count}
           </span>
         </div>
         <button

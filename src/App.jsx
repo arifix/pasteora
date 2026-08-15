@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { SearchBar } from "./components/SearchBar";
 import { ClipboardCard } from "./components/ClipboardCard";
@@ -6,7 +6,7 @@ import { EmptyState } from "./components/EmptyState";
 import { DetailPanel } from "./components/DetailPanel";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { PasteModal } from "./components/PasteModal";
-import { MOCK_ITEMS } from "./lib/mockData";
+//import { MOCK_ITEMS } from "./lib/mockData";
 
 export default function App() {
   const [filter, setFilter] = useState("all");
@@ -15,9 +15,34 @@ export default function App() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteValue, setPasteValue] = useState("");
+  const [items, setItems] = useState([]);
+
+  // Load clips from SQLite
+  const loadClips = async () => {
+    try {
+      const clips = await window.pasteora.getClips();
+
+      setItems(
+        clips.map((clip) => ({
+          id: clip.id,
+          content: clip.content,
+          type: clip.type,
+          pinned: Boolean(clip.is_pinned),
+          timestamp: new Date(clip.created_at).getTime(),
+        })),
+      );
+    } catch (error) {
+      console.error("Failed to load clips:", error);
+    }
+  };
+
+  // Load database when app starts
+  useEffect(() => {
+    loadClips();
+  }, []);
 
   const filtered = useMemo(() => {
-    let list = MOCK_ITEMS;
+    let list = items;
     if (filter === "pinned") list = list.filter((i) => i.pinned);
     else if (filter !== "all") list = list.filter((i) => i.type === filter);
 
@@ -33,9 +58,15 @@ export default function App() {
   }, [filter, query]);
 
   const selected = useMemo(
-    () => MOCK_ITEMS.find((i) => i.id === selectedId) ?? null,
+    () => items.find((i) => i.id === selectedId) ?? null,
     [selectedId],
   );
+
+  const saveNote = async () => {
+    await window.pasteora.addClip("Hello Pasteora", "text");
+    setPasteValue("");
+    setPasteOpen(false);
+  };
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-zinc-800">
@@ -44,6 +75,7 @@ export default function App() {
         onFilterChange={setFilter}
         onClearAll={() => setConfirmOpen(true)}
         onPaste={() => setPasteOpen(true)}
+        count={items.length}
       />
 
       <main className="flex flex-1 flex-col overflow-hidden">
@@ -54,7 +86,7 @@ export default function App() {
         />
 
         {filtered.length === 0 ? (
-          MOCK_ITEMS.length === 0 ? (
+          items.length === 0 ? (
             <EmptyState
               title="No clipboard history yet"
               subtitle="Copy anything and it will appear here automatically. Or paste an item manually to get started."
@@ -100,10 +132,7 @@ export default function App() {
         open={pasteOpen}
         value={pasteValue}
         onChange={setPasteValue}
-        onSubmit={() => {
-          setPasteValue("");
-          setPasteOpen(false);
-        }}
+        onSubmit={saveNote}
         onCancel={() => {
           setPasteOpen(false);
           setPasteValue("");
