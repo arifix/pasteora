@@ -39,9 +39,8 @@ function createWindow() {
     win.loadFile(path.join(__dirname, "../dist/index.html"));
   }
 
-  mainWindow.webContents.openDevTools();
-
   mainWindow = win;
+  //mainWindow.webContents.openDevTools();
 
   return win;
 }

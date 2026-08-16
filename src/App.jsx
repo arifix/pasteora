@@ -121,7 +121,7 @@ const App = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-zinc-800">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-slate-800">
       <Sidebar
         filter={filter}
         onFilterChange={setFilter}
