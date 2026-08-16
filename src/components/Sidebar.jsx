@@ -1,17 +1,34 @@
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import { MOCK_COUNTS, MOCK_TOTAL } from "../lib/mockData";
 import { Trash2, Plus } from "lucide-react";
+import logo from "../../assets/logo.png";
 
-export function Sidebar({ filter, onFilterChange, onClearAll, onPaste, count }) {
+export function Sidebar({
+  filter,
+  onFilterChange,
+  onClearAll,
+  onPaste,
+  count,
+}) {
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-zinc-200/80 bg-white/60">
       <div className="px-3 pt-5 pb-3">
-        <h2 className="px-2 pb-2 text-xl font-semibold tracking-tight text-zinc-900">
-          Pasteora
-        </h2>
+        <div className="flex items-center pb-2">
+          <img
+            src={logo}
+            alt="Pasteora"
+            style={{
+              height: 35,
+            }}
+          />
+          <h2 className="px-2 text-xl font-semibold tracking-tight text-zinc-900">
+            Pasteora
+          </h2>
+        </div>
+
         <button
           onClick={onPaste}
-          className="group flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-800 active:scale-[0.98]"
+          className="group flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-800 active:scale-[0.98] hover:cursor-pointer"
         >
           <Plus className="h-4 w-4 transition group-hover:rotate-90" />
           Paste Item

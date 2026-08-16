@@ -1,9 +1,9 @@
 const { app, BrowserWindow, ipcMain, Menu, Tray } = require("electron");
 const path = require("path");
-const { nativeImage } = require('electron/common')
+const { nativeImage } = require("electron/common");
 
 // save a reference to the Tray object globally to avoid garbage collection
-let tray = null
+let tray = null;
 
 const {
   addClip,
@@ -19,6 +19,9 @@ const {
 } = require("./clipboardWatcher");
 
 function createWindow() {
+  const logoPath = path.join(__dirname, "../assets/logo.png");
+  const logo = nativeImage.createFromPath(logoPath);
+
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -27,6 +30,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+    icon: logo,
   });
 
   if (!app.isPackaged) {
@@ -67,7 +71,10 @@ app.whenReady().then(() => {
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAACOSURBVHgBpZLRDYAgEEOrEzgCozCCGzkCbKArOIlugJvgoRAUNcLRpvGH19TkgFQWkqIohhK8UEaKwKcsOg/+WR1vX+AlA74u6q4FqgCOSzwsGHCwbKliAF89Cv89tWmOT4VaVMoVbOBrdQUz+FrD6XItzh4LzYB1HFJ9yrEkZ4l+wvcid9pTssh4UKbPd+4vED2Nd54iAAAAAElFTkSuQmCC",
   );
 
-  tray = new Tray(red);
+  const iconPath = path.join(__dirname, "../assets/tray.png");
+  const icon = nativeImage.createFromPath(iconPath);
+
+  tray = new Tray(icon);
   tray.setToolTip("Tray Icon Demo");
 
   const contextMenu = Menu.buildFromTemplate([
