@@ -1,6 +1,6 @@
 import { ClipboardList } from "lucide-react";
 
-const EmptyState = ({ title, subtitle }) => {
+const NoResult = ({ title, subtitle }) => {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
       <div className="relative mb-5">
@@ -14,4 +14,4 @@ const EmptyState = ({ title, subtitle }) => {
   );
 };
 
-export default EmptyState;
+export default NoResult;

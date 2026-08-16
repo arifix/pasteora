@@ -28,7 +28,7 @@ function Stat({ icon: Icon, label, value }) {
   );
 }
 
-const DetailPanel = ({ item, onClose }) => {
+const ClipboardDetails = ({ item, onClose }) => {
   const [copied, setCopied] = useState(false);
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
@@ -44,7 +44,7 @@ const DetailPanel = ({ item, onClose }) => {
   };
 
   return (
-    <aside className="flex w-md shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
+    <aside className="flex w-sm shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
       <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <span
@@ -136,4 +136,4 @@ const DetailPanel = ({ item, onClose }) => {
   );
 };
 
-export default DetailPanel;
+export default ClipboardDetails;

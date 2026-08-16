@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import SearchBar from "./components/SearchBar";
 import ClipboardCard from "./components/ClipboardCard";
-import EmptyState from "./components/EmptyState";
-import DetailPanel from "./components/DetailPanel";
-import ConfirmDialog from "./components/ConfirmDialog";
+import NoResult from "./components/NoResult";
+import ClipboardDetails from "./components/ClipboardDetails";
+import ConfirmModal from "./components/ConfirmModal";
 import PasteModal from "./components/PasteModal";
 
 const normalizeClip = (clip) => ({
@@ -139,12 +139,12 @@ const App = () => {
 
         {filtered.length === 0 ? (
           items.length === 0 ? (
-            <EmptyState
+            <NoResult
               title="No clipboard history yet"
               subtitle="Copy anything and it will appear here automatically. Or paste an item manually to get started."
             />
           ) : (
-            <EmptyState
+            <NoResult
               title="No matches found"
               subtitle="Try a different search term or filter from the sidebar."
             />
@@ -168,10 +168,10 @@ const App = () => {
       </main>
 
       {selected && (
-        <DetailPanel item={selected} onClose={() => setSelectedId(null)} />
+        <ClipboardDetails item={selected} onClose={() => setSelectedId(null)} />
       )}
 
-      <ConfirmDialog
+      <ConfirmModal
         open={confirmOpen}
         title="Clear clipboard history?"
         message="This will permanently remove all non-pinned items from your history. Pinned items will be kept."

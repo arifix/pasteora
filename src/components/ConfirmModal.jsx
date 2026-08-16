@@ -1,6 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 
-const ConfirmDialog = ({
+const ConfirmModal = ({
   open,
   title,
   message,
@@ -44,4 +44,4 @@ const ConfirmDialog = ({
   );
 };
 
-export default ConfirmDialog;
+export default ConfirmModal;

@@ -1,6 +1,6 @@
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import { Trash2, Plus } from "lucide-react";
-import logo from "../../assets/logo.png";
+import icon from "../../assets/icon.png";
 
 const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
   return (
@@ -8,7 +8,7 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
       <div className="px-3 pt-5 pb-3">
         <div className="flex items-center pb-2 mb-1">
           <img
-            src={logo}
+            src={icon}
             alt="Pasteora"
             style={{
               height: 35,
