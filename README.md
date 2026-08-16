@@ -236,7 +236,7 @@ pasteora/
 │   ├── icon_big.png
 │   ├── icon.icns
 │   ├── icon.ico
-│   └── tray.png
+│   └── icon_tray.png
 │
 ├── package.json
 └── README.md

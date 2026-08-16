@@ -130,7 +130,9 @@ const App = () => {
         count={items.length}
       />
 
-      <main className="flex flex-1 flex-col overflow-hidden">
+      <main
+        className="flex flex-1 flex-col overflow-hidden"
+      >
         <SearchBar
           value={query}
           onChange={setQuery}

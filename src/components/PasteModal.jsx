@@ -26,7 +26,7 @@ const PasteModal = ({ open, value, onChange, onSubmit, onCancel }) => {
           onChange={(e) => onChange(e.target.value)}
           placeholder="Paste anything here…"
           rows={8}
-          className="w-full resize-none rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed text-slate-700 placeholder:text-slate-400 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-900/[0.06] hover:cursor-pointer"
+          className="w-full resize-none rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed text-slate-700 placeholder:text-slate-400 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-900/6 hover:cursor-pointer"
         />
         <div className="mt-4 flex justify-end gap-2">
           <button

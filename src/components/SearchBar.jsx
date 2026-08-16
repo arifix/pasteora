@@ -9,7 +9,7 @@ const SearchBar = ({ value, onChange, resultCount }) => {
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Search clipboard history…"
-          className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm text-slate-500 placeholder:text-slate-400 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-900/[0.06]"
+          className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm text-slate-500 placeholder:text-slate-400 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-900/6"
         />
         {value && (
           <button

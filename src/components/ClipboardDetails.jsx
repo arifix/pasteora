@@ -46,14 +46,14 @@ const ClipboardDetails = ({ item, onClose }) => {
   return (
     <aside className="flex w-sm shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
       <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <span
-            className={`flex h-7 w-7 items-center justify-center rounded-lg border ${meta.badge}`}
+            className={`flex h-6 w-6 items-center justify-center rounded-lg border ${meta.badge}`}
           >
             <Icon className={`h-4 w-4 ${meta.accent}`} />
           </span>
           <span
-            className={`rounded-md border px-1.5 py-0.5 text-sm uppercase tracking-wider ${meta.badge}`}
+            className={`rounded-md border px-1.5 py-0.5 text-xs uppercase tracking-wider ${meta.badge}`}
           >
             {meta.label}
           </span>
@@ -67,7 +67,7 @@ const ClipboardDetails = ({ item, onClose }) => {
       </div>
 
       <div className="flex-1 overflow-auto p-4">
-        <pre className="whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-mono text-sm leading-relaxed text-slate-700">
+        <pre className="whitespace-pre-wrap wrap-break-words rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-mono text-sm leading-relaxed text-slate-700">
           {item.content}
         </pre>
       </div>
@@ -88,7 +88,7 @@ const ClipboardDetails = ({ item, onClose }) => {
           <Stat
             icon={Repeat}
             label="Re-copied"
-            value={`${item.copiedCount} times`}
+            value={`${item.copiedCount || 0} times`}
           />
           <Stat icon={Hash} label="Size" value={formatBytes(item.content)} />
           <Stat icon={Pin} label="Pinned" value={item.pinned ? "Yes" : "No"} />

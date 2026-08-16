@@ -71,7 +71,7 @@ app.whenReady().then(() => {
   const win = createWindow();
   startClipboardWatcher(win);
 
-  const iconPath = path.join(__dirname, "../assets/tray.png");
+  const iconPath = path.join(__dirname, "../assets/icon_tray.png");
   const icon = nativeImage.createFromPath(iconPath);
 
   tray = new Tray(icon);

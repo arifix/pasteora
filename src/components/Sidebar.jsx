@@ -14,7 +14,7 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
               height: 35,
             }}
           />
-          <h2 className="px-2 text-xl text-slate-900">Pasteora</h2>
+          <h2 className="ml-2 text-xl text-slate-900 tracking-tight">Pasteora</h2>
         </div>
 
         <button
@@ -40,10 +40,10 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
               <li key={key}>
                 <button
                   onClick={() => onFilterChange(key)}
-                  className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-[7px] text-sm transition hover:cursor-pointer ${
+                  className={`group flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.75 text-sm transition hover:cursor-pointer ${
                     active
-                      ? "bg-slate-900/[0.06] text-slate-900"
-                      : "text-slate-500 hover:bg-slate-900/[0.04] hover:text-slate-800"
+                      ? "bg-slate-900/6 text-slate-900"
+                      : "text-slate-500 hover:bg-slate-900/4 hover:text-slate-800"
                   }`}
                 >
                   <Icon
@@ -59,7 +59,7 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
                       className={`rounded-full px-2 py-1 text-xs font-medium tabular-nums transition ${
                         active
                           ? "bg-slate-900/10 text-slate-700"
-                          : "bg-slate-900/[0.05] text-slate-500"
+                          : "bg-slate-900/5 text-slate-500"
                       }`}
                     >
                       {count}

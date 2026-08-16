@@ -93,7 +93,7 @@ const ClipboardCard = ({ item, active, onSelect }) => {
             className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition hover:cursor-pointer ${
               copied
                 ? "bg-emerald-50 text-emerald-600"
-                : "bg-slate-900/[0.06] text-slate-600 hover:bg-slate-900/[0.1]"
+                : "bg-slate-900/6 text-slate-600 hover:bg-slate-900/10"
             }`}
           >
             {copied ? (
