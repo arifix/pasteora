@@ -1,35 +1,9 @@
 import { Copy, Pin, PinOff, Trash2, Check } from "lucide-react";
 import { useState } from "react";
 import { TYPE_META } from "../lib/typeMeta";
+import { truncate, lineCount, formatRelativeTime } from "../utils/const";
 
-function truncate(str, n) {
-  const single = str.replace(/\s+/g, " ").trim();
-  if (single.length <= n) return single;
-  return single.slice(0, n) + "…";
-}
-
-function lineCount(str) {
-  if (!str) return 0;
-  return str.split(/\r\n|\r|\n/).length;
-}
-
-function formatRelativeTime(ts) {
-  const diff = Date.now() - ts;
-  const s = Math.floor(diff / 1000);
-  if (s < 5) return "just now";
-  if (s < 60) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  const w = Math.floor(d / 7);
-  if (w < 5) return `${w}w ago`;
-  return new Date(ts).toLocaleDateString();
-}
-
-export function ClipboardCard({ item, active, onSelect }) {
+const ClipboardCard = ({ item, active, onSelect }) => {
   const [copied, setCopied] = useState(false);
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
@@ -136,4 +110,6 @@ export function ClipboardCard({ item, active, onSelect }) {
       </div>
     </div>
   );
-}
+};
+
+export default ClipboardCard;

@@ -5,18 +5,28 @@ let lastClipboard = "";
 let interval = null;
 
 function detectType(text) {
-  if (/^https?:\/\//i.test(text.trim())) {
+  const value = text.trim();
+
+  if (/^https?:\/\//i.test(value)) {
     return "url";
   }
 
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return "email";
+  }
+
+  if (/^#[0-9A-Fa-f]{3,8}$/.test(value)) {
+    return "color";
+  }
+
   try {
-    JSON.parse(text);
+    JSON.parse(value);
     return "json";
   } catch {}
 
   if (
-    /^(const|let|var|function|import|export|class)\b/m.test(text) ||
-    /[{};]\s*$/m.test(text)
+    /^(const|let|var|function|import|export|class|return)\b/m.test(value) ||
+    /[{};]\s*$/m.test(value)
   ) {
     return "code";
   }
@@ -24,7 +34,7 @@ function detectType(text) {
   return "text";
 }
 
-function checkClipboard() {
+function checkClipboard(mainWindow) {
   try {
     const text = clipboard.readText();
 
@@ -32,7 +42,6 @@ function checkClipboard() {
       return;
     }
 
-    // Nothing changed
     if (text === lastClipboard) {
       return;
     }
@@ -43,27 +52,36 @@ function checkClipboard() {
 
     const result = addClip(text, type);
 
-    console.log("New clipboard item:", result);
+    console.log("Clipboard result:", result);
+
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
+
+    if (result.isNew) {
+      mainWindow.webContents.send("clipboard:new", result);
+    } else {
+      mainWindow.webContents.send("clipboard:updated", result);
+    }
   } catch (error) {
     console.error("Clipboard watcher error:", error);
   }
 }
 
-function startClipboardWatcher() {
+function startClipboardWatcher(mainWindow) {
   if (interval) {
     return;
   }
 
-  // Get current clipboard content first.
-  // This prevents Pasteora from saving existing clipboard
-  // content immediately when the app starts.
   try {
     lastClipboard = clipboard.readText();
   } catch (error) {
-    console.error("Failed to read clipboard:", error);
+    console.error("Failed to read initial clipboard:", error);
   }
 
-  interval = setInterval(checkClipboard, 500);
+  interval = setInterval(() => {
+    checkClipboard(mainWindow);
+  }, 500);
 
   console.log("Pasteora clipboard watcher started");
 }
@@ -73,8 +91,6 @@ function stopClipboardWatcher() {
     clearInterval(interval);
     interval = null;
   }
-
-  console.log("Pasteora clipboard watcher stopped");
 }
 
 module.exports = {

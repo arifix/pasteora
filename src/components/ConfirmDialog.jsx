@@ -1,13 +1,13 @@
 import { AlertTriangle } from "lucide-react";
 
-export function ConfirmDialog({
+const ConfirmDialog = ({
   open,
   title,
   message,
   confirmLabel = "Confirm",
   onConfirm,
   onCancel,
-}) {
+}) => {
   if (!open) return null;
   return (
     <div
@@ -42,4 +42,6 @@ export function ConfirmDialog({
       </div>
     </div>
   );
-}
+};
+
+export default ConfirmDialog;

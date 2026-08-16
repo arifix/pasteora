@@ -1,6 +1,6 @@
 import { Clipboard } from "lucide-react";
 
-export function PasteModal({ open, value, onChange, onSubmit, onCancel }) {
+const PasteModal = ({ open, value, onChange, onSubmit, onCancel }) => {
   if (!open) return null;
   return (
     <div
@@ -8,7 +8,7 @@ export function PasteModal({ open, value, onChange, onSubmit, onCancel }) {
       onClick={onCancel}
     >
       <div
-        className="w-[520px] rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl"
+        className="w-xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center gap-2.5">
@@ -48,4 +48,6 @@ export function PasteModal({ open, value, onChange, onSubmit, onCancel }) {
       </div>
     </div>
   );
-}
+};
+
+export default PasteModal;

@@ -1,6 +1,6 @@
 import { Search, X } from "lucide-react";
 
-export function SearchBar({ value, onChange, resultCount }) {
+const SearchBar = ({ value, onChange, resultCount }) => {
   return (
     <div className="flex items-center gap-3 border-b border-zinc-200/80 bg-white/40 px-5 py-3">
       <div className="relative flex-1">
@@ -25,4 +25,6 @@ export function SearchBar({ value, onChange, resultCount }) {
       </span>
     </div>
   );
-}
+};
+
+export default SearchBar;

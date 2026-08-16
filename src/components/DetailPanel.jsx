@@ -12,29 +12,7 @@ import {
   Repeat,
   Type as TypeIcon,
 } from "lucide-react";
-
-function formatFullDate(ts) {
-  return new Date(ts).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
-function formatBytes(str) {
-  const bytes = new Blob([str]).size;
-  if (bytes < 1024) return `${bytes} B`;
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  const units = ["B", "KB", "MB", "GB"];
-  return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
-}
-
-function lineCount(str) {
-  if (!str) return 0;
-  return str.split(/\r\n|\r|\n/).length;
-}
+import { lineCount, formatFullDate, formatBytes } from "../utils/const";
 
 function Stat({ icon: Icon, label, value }) {
   return (
@@ -50,7 +28,7 @@ function Stat({ icon: Icon, label, value }) {
   );
 }
 
-export function DetailPanel({ item, onClose }) {
+const DetailPanel = ({ item, onClose }) => {
   const [copied, setCopied] = useState(false);
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
@@ -66,7 +44,7 @@ export function DetailPanel({ item, onClose }) {
   };
 
   return (
-    <aside className="flex w-[400px] shrink-0 flex-col border-l border-zinc-200/80 bg-white/60">
+    <aside className="flex w-md shrink-0 flex-col border-l border-zinc-200/80 bg-white/60">
       <div className="flex items-center justify-between border-b border-zinc-200/80 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <span
@@ -156,4 +134,6 @@ export function DetailPanel({ item, onClose }) {
       </div>
     </aside>
   );
-}
+};
+
+export default DetailPanel;

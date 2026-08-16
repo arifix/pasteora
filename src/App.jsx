@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { Sidebar } from "./components/Sidebar";
-import { SearchBar } from "./components/SearchBar";
-import { ClipboardCard } from "./components/ClipboardCard";
-import { EmptyState } from "./components/EmptyState";
-import { DetailPanel } from "./components/DetailPanel";
-import { ConfirmDialog } from "./components/ConfirmDialog";
-import { PasteModal } from "./components/PasteModal";
-//import { MOCK_ITEMS } from "./lib/mockData";
+import Sidebar from "./components/Sidebar";
+import SearchBar from "./components/SearchBar";
+import ClipboardCard from "./components/ClipboardCard";
+import EmptyState from "./components/EmptyState";
+import DetailPanel from "./components/DetailPanel";
+import ConfirmDialog from "./components/ConfirmDialog";
+import PasteModal from "./components/PasteModal";
 
-export default function App() {
+const normalizeClip = (clip) => ({
+  id: clip.id,
+  content: clip.content,
+  type: clip.type,
+  pinned: Boolean(clip.is_pinned),
+  timestamp: new Date(clip.last_copied_at || clip.created_at).getTime(),
+  copyCount: clip.copy_count ?? 0,
+  viewCount: clip.view_count ?? 0,
+});
+
+const App = () => {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(null);
@@ -41,25 +50,68 @@ export default function App() {
     loadClips();
   }, []);
 
+  useEffect(() => {
+    const unsubscribeNew = window.pasteora.onClipboardNew((clip) => {
+      const item = normalizeClip(clip);
+
+      setItems((current) => {
+        // Safety check
+        if (current.some((existing) => existing.id === item.id)) {
+          return current;
+        }
+
+        return [item, ...current];
+      });
+    });
+
+    const unsubscribeUpdated = window.pasteora.onClipboardUpdated((clip) => {
+      const item = normalizeClip(clip);
+
+      setItems((current) =>
+        current.map((existing) =>
+          existing.id === item.id
+            ? {
+                ...existing,
+                ...item,
+              }
+            : existing,
+        ),
+      );
+    });
+
+    return () => {
+      unsubscribeNew?.();
+      unsubscribeUpdated?.();
+    };
+  }, []);
+
   const filtered = useMemo(() => {
-    let list = items;
-    if (filter === "pinned") list = list.filter((i) => i.pinned);
-    else if (filter !== "all") list = list.filter((i) => i.type === filter);
+    let list = [...items];
+
+    if (filter === "pinned") {
+      list = list.filter((i) => i.pinned);
+    } else if (filter !== "all") {
+      list = list.filter((i) => i.type === filter);
+    }
 
     if (query.trim()) {
       const q = query.toLowerCase();
+
       list = list.filter((i) => i.content.toLowerCase().includes(q));
     }
 
-    return [...list].sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return list.sort((a, b) => {
+      if (a.pinned !== b.pinned) {
+        return a.pinned ? -1 : 1;
+      }
+
       return b.timestamp - a.timestamp;
     });
-  }, [filter, query]);
+  }, [items, filter, query]);
 
   const selected = useMemo(
     () => items.find((i) => i.id === selectedId) ?? null,
-    [selectedId],
+    [items, selectedId],
   );
 
   const saveNote = async () => {
@@ -140,4 +192,6 @@ export default function App() {
       />
     </div>
   );
-}
+};
+
+export default App;

@@ -1,15 +1,9 @@
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
-import { MOCK_COUNTS, MOCK_TOTAL } from "../lib/mockData";
+import { MOCK_COUNTS } from "../lib/mockData";
 import { Trash2, Plus } from "lucide-react";
 import logo from "../../assets/logo.png";
 
-export function Sidebar({
-  filter,
-  onFilterChange,
-  onClearAll,
-  onPaste,
-  count,
-}) {
+const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-zinc-200/80 bg-white/60">
       <div className="px-3 pt-5 pb-3">
@@ -100,4 +94,6 @@ export function Sidebar({
       </div>
     </aside>
   );
-}
+};
+
+export default Sidebar;

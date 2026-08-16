@@ -2,9 +2,6 @@ const { app, BrowserWindow, ipcMain, Menu, Tray } = require("electron");
 const path = require("path");
 const { nativeImage } = require("electron/common");
 
-// save a reference to the Tray object globally to avoid garbage collection
-let tray = null;
-
 const {
   addClip,
   getClips,
@@ -18,8 +15,11 @@ const {
   stopClipboardWatcher,
 } = require("./clipboardWatcher");
 
+// save a reference to the Tray object globally to avoid garbage collection
+let tray = null;
+
 function createWindow() {
-  const logoPath = path.join(__dirname, "../assets/logo.png");
+  const logoPath = path.join(__dirname, "../assets/logo.icns");
   const logo = nativeImage.createFromPath(logoPath);
 
   const win = new BrowserWindow({
@@ -38,6 +38,12 @@ function createWindow() {
   } else {
     win.loadFile(path.join(__dirname, "../dist/index.html"));
   }
+
+  mainWindow.webContents.openDevTools();
+
+  mainWindow = win;
+
+  return win;
 }
 
 ipcMain.handle("clips:get", () => {
@@ -61,8 +67,9 @@ ipcMain.handle("clips:clear", () => {
 });
 
 app.whenReady().then(() => {
-  createWindow();
-  startClipboardWatcher();
+  const win = createWindow();
+
+  startClipboardWatcher(win);
 
   const red = nativeImage.createFromDataURL(
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAACTSURBVHgBpZKBCYAgEEV/TeAIjuIIbdQIuUGt0CS1gW1iZ2jIVaTnhw+Cvs8/OYDJA4Y8kR3ZR2/kmazxJbpUEfQ/Dm/UG7wVwHkjlQdMFfDdJMFaACebnjJGyDWgcnZu1/lrCrl6NCoEHJBrDwEr5NrT6ko/UV8xdLAC2N49mlc5CylpYh8wCwqrvbBGLoKGvz8Bfq0QPWEUo/EAAAAASUVORK5CYII=",

@@ -2,6 +2,11 @@ const Database = require("better-sqlite3");
 const path = require("path");
 const fs = require("fs");
 const { app } = require("electron");
+const crypto = require("crypto");
+
+function generateContentHash(content) {
+  return crypto.createHash("sha256").update(content, "utf8").digest("hex");
+}
 
 // Get Electron's user data directory
 const userDataPath = app.getPath("userData");
@@ -23,21 +28,37 @@ db.pragma("journal_mode = WAL");
 // Create clips table
 db.exec(`
   CREATE TABLE IF NOT EXISTS clips (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT PRIMARY KEY,
     content TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
     type TEXT NOT NULL DEFAULT 'text',
     is_pinned INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    copy_count INTEGER NOT NULL DEFAULT 1,
+    view_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_copied_at TEXT,
+    last_viewed_at TEXT,
+    deleted_at TEXT
   );
-`);
 
-// Create indexes for faster searching
-db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_clips_content_hash
+    ON clips(content_hash);
+
   CREATE INDEX IF NOT EXISTS idx_clips_created_at
-  ON clips(created_at);
+    ON clips(created_at);
+
+  CREATE INDEX IF NOT EXISTS idx_clips_updated_at
+    ON clips(updated_at);
+
+  CREATE INDEX IF NOT EXISTS idx_clips_last_copied_at
+    ON clips(last_copied_at);
 
   CREATE INDEX IF NOT EXISTS idx_clips_pinned
-  ON clips(is_pinned);
+    ON clips(is_pinned);
+
+  CREATE INDEX IF NOT EXISTS idx_clips_type
+    ON clips(type);
 `);
 
 // Check database
@@ -62,23 +83,88 @@ const tables = db
 
 console.log("Tables:", tables);
 
-// Add clipboard item
 function addClip(content, type = "text") {
   if (!content || !content.trim()) {
     return null;
   }
 
+  const cleanContent = content;
+  const contentHash = generateContentHash(cleanContent);
+
+  // Check if this exact clipboard content already exists
+  const existing = db
+    .prepare(
+      `
+      SELECT *
+      FROM clips
+      WHERE content_hash = ?
+    `,
+    )
+    .get(contentHash);
+
+  if (existing) {
+    // Same content copied again
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `
+      UPDATE clips
+      SET
+        copy_count = copy_count + 1,
+        last_copied_at = ?,
+        updated_at = ?
+      WHERE id = ?
+    `,
+    ).run(now, now, existing.id);
+
+    return {
+      ...existing,
+      copy_count: existing.copy_count + 1,
+      last_copied_at: now,
+      updated_at: now,
+      isNew: false,
+    };
+  }
+
+  // New clipboard item
+  const now = new Date().toISOString();
+
+  const id = crypto.randomUUID();
+
   const stmt = db.prepare(`
-    INSERT INTO clips (content, type)
-    VALUES (?, ?)
+    INSERT INTO clips (
+      id,
+      content,
+      content_hash,
+      type,
+      is_pinned,
+      copy_count,
+      view_count,
+      created_at,
+      updated_at,
+      last_copied_at,
+      last_viewed_at,
+      deleted_at
+    )
+    VALUES (?, ?, ?, ?, 0, 1, 0, ?, ?, ?, NULL, NULL)
   `);
 
-  const result = stmt.run(content, type);
+  stmt.run(id, cleanContent, contentHash, type, now, now, now);
 
   return {
-    id: result.lastInsertRowid,
-    content,
+    id,
+    content: cleanContent,
+    content_hash: contentHash,
     type,
+    is_pinned: 0,
+    copy_count: 0,
+    view_count: 0,
+    created_at: now,
+    updated_at: now,
+    last_copied_at: now,
+    last_viewed_at: null,
+    deleted_at: null,
+    isNew: true,
   };
 }
 

@@ -1,5 +1,5 @@
 {
-  "name": "pasteora",
+  "name": "Pasteora",
   "version": "1.0.0",
   "description": "Clipboard app by Arif Khan",
   "main": "electron/main.js",
