@@ -1,38 +1,9 @@
 const { clipboard } = require("electron");
 const { addClip } = require("./database");
+import { detectType } from "../src/utils/const";
 
 let lastClipboard = "";
 let interval = null;
-
-function detectType(text) {
-  const value = text.trim();
-
-  if (/^https?:\/\//i.test(value)) {
-    return "url";
-  }
-
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-    return "email";
-  }
-
-  if (/^#[0-9A-Fa-f]{3,8}$/.test(value)) {
-    return "color";
-  }
-
-  try {
-    JSON.parse(value);
-    return "json";
-  } catch {}
-
-  if (
-    /^(const|let|var|function|import|export|class|return)\b/m.test(value) ||
-    /[{};]\s*$/m.test(value)
-  ) {
-    return "code";
-  }
-
-  return "text";
-}
 
 function checkClipboard(mainWindow) {
   try {
