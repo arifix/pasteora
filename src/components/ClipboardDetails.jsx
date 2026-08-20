@@ -33,13 +33,15 @@ const ClipboardDetails = ({ item, onClose }) => {
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     setCopied(true);
     setTimeout(() => setCopied(false), 1400);
+
+    await window.pasteora.incrementCopyCount(item.id);
   };
 
   const pinUnpin = async () => {
-    await window.pasteora.togglePin(1);
+    await window.pasteora.togglePin(item.id);
     alert("Ok");
   };
 
@@ -88,7 +90,7 @@ const ClipboardDetails = ({ item, onClose }) => {
           <Stat
             icon={Repeat}
             label="Re-copied"
-            value={`${item.copiedCount || 0} times`}
+            value={`${item.copy_count || 0} times`}
           />
           <Stat icon={Hash} label="Size" value={formatBytes(item.content)} />
           <Stat icon={Pin} label="Pinned" value={item.pinned ? "Yes" : "No"} />

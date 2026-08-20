@@ -1,8 +1,26 @@
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
-import { Trash2, Plus } from "lucide-react";
+import { Trash2, Plus, Settings } from "lucide-react";
 import icon from "../../assets/icon.png";
+import { useEffect, useState } from "react";
 
 const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
+  const [clipCount, setClipCount] = useState([]);
+
+  // counts clips from SQLite
+  const countClips = async () => {
+    try {
+      const clipsCount = await window.pasteora.getClipCountByType();
+      setClipCount(clipsCount);
+    } catch (error) {
+      console.error("Failed to load clips:", error);
+    }
+  };
+
+  // Load database when app starts
+  useEffect(() => {
+    countClips();
+  }, []);
+
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200/80 bg-white/60">
       <div className="px-3 pt-5 pb-3">
@@ -14,7 +32,9 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
               height: 35,
             }}
           />
-          <h2 className="ml-2 text-xl text-slate-900 tracking-tight">Pasteora</h2>
+          <h2 className="text-xl text-slate-900 tracking-tight ml-2">
+            Pasteora
+          </h2>
         </div>
 
         <button
@@ -35,7 +55,7 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
             const meta = FILTER_META[key];
             const Icon = meta.icon;
             const active = filter === key;
-            const count = 5;
+            const count = clipCount[key];
             return (
               <li key={key}>
                 <button
@@ -72,20 +92,24 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
         </ul>
       </nav>
 
+      <div className="px-3 mb-3 flex items-center justify-between">
+        <span className="text-xs uppercase tracking-wider text-slate-400">
+          Total Snippet
+        </span>
+        <span className="text-xs tabular-nums text-slate-500">{count}</span>
+      </div>
       <div className="border-t border-slate-200/80 p-3">
-        <div className="mb-3 flex items-center justify-between px-1">
-          <span className="text-xs uppercase tracking-wider text-slate-400">
-            Total
-          </span>
-          <span className="text-xs tabular-nums text-slate-500">{count}</span>
-        </div>
-        <button
+        <button className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 hover:cursor-pointer">
+          <Settings className="h-3.5 w-3.5" />
+          Settings
+        </button>
+        {/* <button
           onClick={onClearAll}
           className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 hover:cursor-pointer"
         >
           <Trash2 className="h-3.5 w-3.5" />
           Clear History
-        </button>
+        </button> */}
       </div>
     </aside>
   );

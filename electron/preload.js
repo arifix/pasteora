@@ -11,6 +11,10 @@ contextBridge.exposeInMainWorld("pasteora", {
 
   clearClips: () => ipcRenderer.invoke("clips:clear"),
 
+  getClipCountByType: () => ipcRenderer.invoke("clips:type-count"),
+
+  incrementCopyCount: () => ipcRenderer.invoke("clips:increase-copy-count"),
+
   onClipboardNew: (callback) => {
     const listener = (_, clip) => {
       callback(clip);

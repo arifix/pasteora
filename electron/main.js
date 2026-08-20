@@ -8,6 +8,8 @@ const {
   deleteClip,
   togglePin,
   clearClips,
+  getClipCountByType,
+  incrementCopyCount,
 } = require("./database");
 
 const {
@@ -33,6 +35,14 @@ ipcMain.handle("clips:toggle-pin", (_, id) => {
 
 ipcMain.handle("clips:clear", () => {
   return clearClips();
+});
+
+ipcMain.handle("clips:type-count", () => {
+  return getClipCountByType();
+});
+
+ipcMain.handle("clips:increase-copy-count", () => {
+  return incrementCopyCount();
 });
 
 // save a reference to the Tray object globally to avoid garbage collection
@@ -62,7 +72,7 @@ function createWindow() {
   mainWindow = win;
 
   // Dev tools (inspect element)
-  //mainWindow.webContents.openDevTools();
+  mainWindow.webContents.openDevTools();
 
   return win;
 }

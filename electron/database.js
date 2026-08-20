@@ -118,7 +118,7 @@ function addClip(content, type = "text") {
 function getClips() {
   return db
     .prepare(
-      `SELECT id, content, type, is_pinned, created_at FROM clips ORDER BY is_pinned DESC, created_at DESC`,
+      `SELECT id, content, type, is_pinned, copy_count, view_count, created_at FROM clips ORDER BY is_pinned DESC, created_at DESC`,
     )
     .all();
 }
@@ -162,8 +162,47 @@ function searchClips(searchTerm) {
 }
 
 // Count clips
-function getClipCount() {
-  return db.prepare(`SELECT COUNT(*) AS count FROM clips`).get().count;
+function getClipCountByType() {
+  const rows = db
+    .prepare(
+      `
+      SELECT type, is_pinned, COUNT(*) AS count
+      FROM clips
+      WHERE deleted_at IS NULL
+      GROUP BY type, is_pinned
+    `,
+    )
+    .all();
+
+  const counts = {};
+
+  for (const row of rows) {
+    if (row.is_pinned === 1) {
+      counts.pinned = (counts.pinned || 0) + row.count;
+    } else {
+      counts[row.type] = (counts[row.type] || 0) + row.count;
+    }
+  }
+
+  return counts;
+}
+
+function incrementCopyCount(id) {
+  const now = new Date().toISOString();
+
+  return db
+    .prepare(
+      `
+      UPDATE clips
+      SET
+        copy_count = copy_count + 1,
+        last_copied_at = ?,
+        updated_at = ?
+      WHERE id = ?
+        AND deleted_at IS NULL
+    `,
+    )
+    .run(now, now, id);
 }
 
 module.exports = {
@@ -178,5 +217,6 @@ module.exports = {
   clearClips,
   deleteAllClips,
   searchClips,
-  getClipCount,
+  getClipCountByType,
+  incrementCopyCount,
 };

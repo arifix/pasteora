@@ -37,6 +37,8 @@ const App = () => {
           content: clip.content,
           type: clip.type,
           pinned: Boolean(clip.is_pinned),
+          copy_count: clip.copy_count,
+          view_count: clip.view_count,
           timestamp: new Date(clip.created_at).getTime(),
         })),
       );
@@ -130,9 +132,7 @@ const App = () => {
         count={items.length}
       />
 
-      <main
-        className="flex flex-1 flex-col overflow-hidden"
-      >
+      <main className="flex flex-1 flex-col overflow-hidden">
         <SearchBar
           value={query}
           onChange={setQuery}
