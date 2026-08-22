@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { TYPE_META } from "../lib/typeMeta";
+import Stat from "./Stat";
 import {
   Copy,
   Check,
@@ -13,20 +14,6 @@ import {
   Type as TypeIcon,
 } from "lucide-react";
 import { lineCount, formatFullDate, formatBytes } from "../utils/const";
-
-function Stat({ icon: Icon, label, value }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <dt className="flex items-center gap-1.5 text-slate-400">
-        <Icon className="h-3 w-3" />
-        {label}
-      </dt>
-      <dd className="truncate font-medium text-slate-700" title={value}>
-        {value}
-      </dd>
-    </div>
-  );
-}
 
 const ClipboardDetails = ({ item, onClose }) => {
   const [copied, setCopied] = useState(false);
