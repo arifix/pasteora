@@ -1,5 +1,5 @@
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
-import { Trash2, Plus, Settings } from "lucide-react";
+import { Trash2, Plus, Settings, User } from "lucide-react";
 import icon from "../../assets/icon.png";
 import { useContext, useEffect, useState } from "react";
 import { appContext } from "../contexts/appContext";
@@ -102,6 +102,13 @@ const Sidebar = ({ filter, onFilterChange, onClearAll, onPaste, count }) => {
         <span className="text-xs tabular-nums text-slate-500">{count}</span>
       </div>
       <div className="border-t border-slate-200/80 p-3">
+        <button
+          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 hover:cursor-pointer"
+          onClick={() => setCurrentPage("account")}
+        >
+          <User className="h-3.5 w-3.5" />
+          Account
+        </button>
         <button
           className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 hover:cursor-pointer"
           onClick={() => setCurrentPage("settings")}
