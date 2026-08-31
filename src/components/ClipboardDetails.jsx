@@ -33,7 +33,7 @@ const ClipboardDetails = ({ item, onClose }) => {
   };
 
   return (
-    <aside className="flex w-sm shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
+    <aside className="flex w-xs shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
       <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
         <div className="flex items-center gap-3">
           <span

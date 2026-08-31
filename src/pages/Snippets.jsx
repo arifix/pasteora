@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
+import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import Sidebar from "../components/Sidebar";
 import SearchBar from "../components/SearchBar";
 import ClipboardCard from "../components/ClipboardCard";
 import NoResult from "../components/NoResult";
 import ClipboardDetails from "../components/ClipboardDetails";
-import ConfirmModal from "../components/ConfirmModal";
 import PasteModal from "../components/PasteModal";
 
 const normalizeClip = (clip) => ({
@@ -17,14 +17,14 @@ const normalizeClip = (clip) => ({
   viewCount: clip.view_count ?? 0,
 });
 
-const Dashboard = () => {
+const Snippets = () => {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteValue, setPasteValue] = useState("");
   const [items, setItems] = useState([]);
+  const [clipCount, setClipCount] = useState([]);
 
   // Load clips from SQLite
   const loadClips = async () => {
@@ -87,6 +87,21 @@ const Dashboard = () => {
     };
   }, []);
 
+  // counts clips from SQLite
+  const countClips = async () => {
+    try {
+      const clipsCount = await window.pasteora.getClipCountByType();
+      setClipCount(clipsCount);
+    } catch (error) {
+      console.error("Failed to load clips:", error);
+    }
+  };
+
+  // Load database when app starts
+  useEffect(() => {
+    countClips();
+  }, []);
+
   const filtered = useMemo(() => {
     let list = [...items];
 
@@ -124,13 +139,7 @@ const Dashboard = () => {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-slate-800">
-      <Sidebar
-        filter={filter}
-        onFilterChange={setFilter}
-        onClearAll={() => setConfirmOpen(true)}
-        onPaste={() => setPasteOpen(true)}
-        count={items.length}
-      />
+      <Sidebar />
 
       <main className="flex flex-1 flex-col overflow-hidden">
         <SearchBar
@@ -138,6 +147,54 @@ const Dashboard = () => {
           onChange={setQuery}
           resultCount={filtered.length}
         />
+
+        <nav className="border-b border-slate-200 px-3 py-2">
+          <ul className="flex flex-wrap items-center gap-1.5">
+            {FILTER_ORDER.map((key) => {
+              const meta = FILTER_META[key];
+              const Icon = meta.icon;
+              const active = filter === key;
+              const count =
+                key === "all" ? items.length : (clipCount[key] ?? 0);
+
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    onClick={() => setFilter(key)}
+                    className={`group flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                      active
+                        ? "bg-slate-100 text-slate-900"
+                        : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition-colors ${
+                        active
+                          ? "text-slate-800"
+                          : "text-slate-400 group-hover:text-slate-600"
+                      }`}
+                    />
+
+                    <span>{meta.label}</span>
+
+                    {count > 0 && (
+                      <span
+                        className={`min-w-6 rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums ${
+                          active
+                            ? "bg-white text-slate-700 shadow-sm ring-1 ring-slate-200"
+                            : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
 
         {filtered.length === 0 ? (
           items.length === 0 ? (
@@ -173,15 +230,6 @@ const Dashboard = () => {
         <ClipboardDetails item={selected} onClose={() => setSelectedId(null)} />
       )}
 
-      <ConfirmModal
-        open={confirmOpen}
-        title="Clear clipboard history?"
-        message="This will permanently remove all non-pinned items from your history. Pinned items will be kept."
-        confirmLabel="Clear all"
-        onConfirm={() => setConfirmOpen(false)}
-        onCancel={() => setConfirmOpen(false)}
-      />
-
       <PasteModal
         open={pasteOpen}
         value={pasteValue}
@@ -196,4 +244,4 @@ const Dashboard = () => {
   );
 };
 
-export default Dashboard;
+export default Snippets;

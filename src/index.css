@@ -8,3 +8,7 @@
 body {
   font-family: "Ubuntu", sans-serif;
 }
+
+button {
+  @apply hover:cursor-pointer;
+}

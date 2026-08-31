@@ -72,7 +72,7 @@ function createWindow() {
   mainWindow = win;
 
   // Dev tools (inspect element)
-  //mainWindow.webContents.openDevTools();
+  mainWindow.webContents.openDevTools();
 
   return win;
 }
