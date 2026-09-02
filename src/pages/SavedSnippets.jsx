@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
+import PasteModal from "../components/PasteModal";
 
 const INITIAL_FOLDERS = [
   { id: "frontend", name: "Frontend", count: 8 },
@@ -57,6 +58,8 @@ const SavedSnippets = () => {
   const [query, setQuery] = useState("");
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [folderName, setFolderName] = useState("");
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteValue, setPasteValue] = useState("");
 
   const selectedFolderData = folders.find((f) => f.id === selectedFolder);
 
@@ -115,12 +118,18 @@ const SavedSnippets = () => {
     setSelectedFolder("all");
   }
 
+  const saveNote = async () => {
+    await window.pasteora.addClip("Hello Pasteora", "text");
+    setPasteValue("");
+    setPasteOpen(false);
+  };
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-slate-800">
       <Sidebar />
 
       <main className="flex flex-1 flex-col overflow-hidden">
-        <header className="shrink-0 border-b border-slate-200 bg-white px-5 py-4">
+        <header className="shrink-0 border-b border-slate-200 bg-white p-3">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h1 className="text-lg font-semibold text-slate-900">
@@ -225,6 +234,7 @@ const SavedSnippets = () => {
                   <button
                     type="button"
                     className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                    onClick={() => setPasteOpen(true)}
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add Snippet
@@ -286,6 +296,17 @@ const SavedSnippets = () => {
             }}
           />
         )}
+
+        <PasteModal
+          open={pasteOpen}
+          value={pasteValue}
+          onChange={setPasteValue}
+          onSubmit={saveNote}
+          onCancel={() => {
+            setPasteOpen(false);
+            setPasteValue("");
+          }}
+        />
       </main>
     </div>
   );

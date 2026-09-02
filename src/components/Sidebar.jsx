@@ -50,7 +50,7 @@ const Sidebar = ({ onPaste }) => {
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200/80 bg-white/60">
       <div className="px-3 pt-5 pb-4">
-        <div className="flex items-center pb-1">
+        <div className="flex items-center">
           <img
             src={icon}
             alt="Pasteora"

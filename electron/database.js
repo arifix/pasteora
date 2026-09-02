@@ -19,7 +19,7 @@ const db = new Database(dbPath);
 
 db.pragma("journal_mode = WAL");
 
-// Create clips table with indexing
+// Create clips table & saved snippets/custom folders with indexing
 db.exec(`
   CREATE TABLE IF NOT EXISTS clips (
     id TEXT PRIMARY KEY,
@@ -42,6 +42,43 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_clips_last_copied_at ON clips(last_copied_at);
   CREATE INDEX IF NOT EXISTS idx_clips_pinned ON clips(is_pinned);
   CREATE INDEX IF NOT EXISTS idx_clips_type ON clips(type);
+
+  CREATE TABLE IF NOT EXISTS snippet_folders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_snippet_folders_name ON snippet_folders(name) WHERE deleted_at IS NULL;
+  CREATE INDEX IF NOT EXISTS idx_snippet_folders_sort_order ON snippet_folders(sort_order);
+  CREATE INDEX IF NOT EXISTS idx_snippet_folders_created_at ON snippet_folders(created_at);
+  CREATE INDEX IF NOT EXISTS idx_snippet_folders_updated_at ON snippet_folders(updated_at);
+
+  CREATE TABLE IF NOT EXISTS saved_snippets (
+    id TEXT PRIMARY KEY,
+    clip_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    title TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    saved_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+
+    FOREIGN KEY (clip_id) REFERENCES clips(id) ON DELETE CASCADE,
+    FOREIGN KEY (folder_id) REFERENCES snippet_folders(id) ON DELETE CASCADE
+  );
+
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_snippets_clip_folder ON saved_snippets(clip_id, folder_id) WHERE deleted_at IS NULL;
+  CREATE INDEX IF NOT EXISTS idx_saved_snippets_clip_id ON saved_snippets(clip_id);
+  CREATE INDEX IF NOT EXISTS idx_saved_snippets_folder_id  ON saved_snippets(folder_id);
+  CREATE INDEX IF NOT EXISTS idx_saved_snippets_saved_at ON saved_snippets(saved_at);
+  CREATE INDEX IF NOT EXISTS idx_saved_snippets_updated_at ON saved_snippets(updated_at);
+  CREATE INDEX IF NOT EXISTS idx_saved_snippets_deleted_at ON saved_snippets(deleted_at);
 `);
 
 // Debug Database
@@ -205,6 +242,141 @@ function incrementCopyCount(id) {
     .run(now, now, id);
 }
 
+// Add snippet folder
+function addFolder(name, description = null) {
+  console.log({ name, description });
+
+  const cleanName = name.trim();
+
+  if (!cleanName) {
+    return null;
+  }
+
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    INSERT INTO snippet_folders (
+      id,
+      name,
+      description,
+      sort_order,
+      created_at,
+      updated_at,
+      deleted_at
+    )
+    VALUES (?, ?, ?, 0, ?, ?, NULL)
+  `,
+  ).run(id, cleanName, description, now, now);
+
+  return getFolder(id);
+}
+
+function getFolders() {
+  return db
+    .prepare(
+      `
+      SELECT
+        f.*,
+        COUNT(s.id) AS snippet_count
+      FROM snippet_folders f
+
+      LEFT JOIN saved_snippets s
+        ON s.folder_id = f.id
+        AND s.deleted_at IS NULL
+
+      WHERE f.deleted_at IS NULL
+
+      GROUP BY f.id
+
+      ORDER BY
+        f.sort_order ASC,
+        f.created_at DESC
+    `,
+    )
+    .all();
+}
+
+function getFolder(id) {
+  return db
+    .prepare(
+      `
+      SELECT
+        f.*,
+        COUNT(s.id) AS snippet_count
+      FROM snippet_folders f
+
+      LEFT JOIN saved_snippets s
+        ON s.folder_id = f.id
+        AND s.deleted_at IS NULL
+
+      WHERE f.id = ?
+        AND f.deleted_at IS NULL
+
+      GROUP BY f.id
+    `,
+    )
+    .get(id);
+}
+
+function renameFolder(id, newName) {
+  const cleanName = newName.trim();
+
+  if (!cleanName) {
+    return null;
+  }
+
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippet_folders
+    SET
+      name = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(cleanName, now, id);
+
+  return getFolder(id);
+}
+
+function deleteFolder(id) {
+  const now = new Date().toISOString();
+
+  const transaction = db.transaction(() => {
+    // Soft delete folder
+    db.prepare(
+      `
+      UPDATE snippet_folders
+      SET
+        deleted_at = ?,
+        updated_at = ?
+      WHERE id = ?
+        AND deleted_at IS NULL
+    `,
+    ).run(now, now, id);
+
+    // Soft delete snippets saved inside this folder
+    db.prepare(
+      `
+      UPDATE saved_snippets
+      SET
+        deleted_at = ?,
+        updated_at = ?
+      WHERE folder_id = ?
+        AND deleted_at IS NULL
+    `,
+    ).run(now, now, id);
+  });
+
+  transaction();
+
+  return getFolder(id);
+}
+
 module.exports = {
   db,
   dbPath,
@@ -219,4 +391,9 @@ module.exports = {
   searchClips,
   getClipCountByType,
   incrementCopyCount,
+  addFolder,
+  getFolders,
+  getFolder,
+  deleteFolder,
+  renameFolder,
 };

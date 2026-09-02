@@ -10,6 +10,8 @@ const {
   clearClips,
   getClipCountByType,
   incrementCopyCount,
+  addFolder,
+  getFolders,
 } = require("./database");
 
 const {
@@ -43,6 +45,14 @@ ipcMain.handle("clips:type-count", () => {
 
 ipcMain.handle("clips:increase-copy-count", () => {
   return incrementCopyCount();
+});
+
+ipcMain.handle("clips:add-folder", (_, name, description) => {
+  return addFolder(name, description);
+});
+
+ipcMain.handle("clips:get-folders", () => {
+  return getFolders();
 });
 
 // save a reference to the Tray object globally to avoid garbage collection
@@ -79,27 +89,75 @@ function createWindow() {
 
 app.whenReady().then(() => {
   const win = createWindow();
+
   startClipboardWatcher(win);
 
   const iconPath = path.join(__dirname, "../assets/icon_tray.png");
   const icon = nativeImage.createFromPath(iconPath);
 
   tray = new Tray(icon);
-  tray.setToolTip("Tray Icon Demo");
+  tray.setToolTip("Pasteora");
+
+  const folders = getFolders();
+
+  console.log("Folders:", folders);
+
+  const folderItems = folders.map((folder) => ({
+    label: folder.name,
+    click: () => {
+      const wins = BrowserWindow.getAllWindows();
+
+      if (wins.length === 0) {
+        createWindow();
+      }
+
+      const mainWin = BrowserWindow.getAllWindows()[0];
+
+      mainWin.show();
+      mainWin.focus();
+
+      // Tell React which folder should be opened
+      mainWin.webContents.send("folders:open", folder.id);
+    },
+  }));
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: "Open App",
+      label: "Open Pasteora",
       click: () => {
         const wins = BrowserWindow.getAllWindows();
+
         if (wins.length === 0) {
           createWindow();
         } else {
+          wins[0].show();
           wins[0].focus();
         }
       },
     },
-    { role: "quit" },
+
+    { type: "separator" },
+
+    ...(folderItems.length
+      ? [
+          {
+            label: "My Snippets",
+            submenu: folderItems,
+          },
+        ]
+      : [
+          {
+            label: "My Snippets",
+            enabled: false,
+          },
+        ]),
+
+    { type: "separator" },
+
+    {
+      label: "Quit Pasteora",
+      role: "quit",
+    },
   ]);
 
   tray.setContextMenu(contextMenu);

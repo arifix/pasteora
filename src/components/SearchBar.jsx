@@ -2,7 +2,7 @@ import { Search, X } from "lucide-react";
 
 const SearchBar = ({ value, onChange, resultCount }) => {
   return (
-    <div className="flex items-center gap-3 border-b border-slate-200/80 bg-white/40 px-5 py-3">
+    <div className="flex items-center gap-3 bg-white/40 px-5">
       <div className="relative flex-1">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input

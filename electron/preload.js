@@ -15,6 +15,11 @@ contextBridge.exposeInMainWorld("pasteora", {
 
   incrementCopyCount: () => ipcRenderer.invoke("clips:increase-copy-count"),
 
+  addFolder: (name, description) =>
+    ipcRenderer.invoke("clips:add-folder", name, description),
+
+  getFolders: () => ipcRenderer.invoke("clips:get-folders"),
+
   onClipboardNew: (callback) => {
     const listener = (_, clip) => {
       callback(clip);
