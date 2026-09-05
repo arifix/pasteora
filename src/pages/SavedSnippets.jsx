@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
   Folder,
@@ -12,13 +12,13 @@ import {
 import Sidebar from "../components/Sidebar";
 import PasteModal from "../components/PasteModal";
 
-const INITIAL_FOLDERS = [
-  { id: "frontend", name: "Frontend", count: 8 },
-  { id: "react", name: "React", count: 6 },
-  { id: "css", name: "CSS", count: 4 },
-  { id: "backend", name: "Backend", count: 5 },
-  { id: "api", name: "API", count: 3 },
-];
+// const INITIAL_FOLDERS = [
+//   { id: "frontend", name: "Frontend", count: 8 },
+//   { id: "react", name: "React", count: 6 },
+//   { id: "css", name: "CSS", count: 4 },
+//   { id: "backend", name: "Backend", count: 5 },
+//   { id: "api", name: "API", count: 3 },
+// ];
 
 const INITIAL_SNIPPETS = [
   {
@@ -52,14 +52,53 @@ const INITIAL_SNIPPETS = [
 ];
 
 const SavedSnippets = () => {
-  const [folders, setFolders] = useState(INITIAL_FOLDERS);
+  const [folders, setFolders] = useState([]);
   const [snippets, setSnippets] = useState(INITIAL_SNIPPETS);
   const [selectedFolder, setSelectedFolder] = useState("all");
   const [query, setQuery] = useState("");
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [folderName, setFolderName] = useState("");
+  const [folderDes, setFolderDes] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteValue, setPasteValue] = useState("");
+
+  // Load clips from SQLite
+  const loadFolders = async () => {
+    try {
+      const folders = await window.pasteora.getFolders();
+      setFolders(folders);
+    } catch (error) {
+      console.error("Failed to load folders:", error);
+    }
+  };
+
+  // Load database when app starts
+  useEffect(() => {
+    loadFolders();
+  }, []);
+
+  const addFolder = async () => {
+    const name = folderName.trim();
+    if (!name) return;
+
+    const des = folderDes.trim();
+    if (!des) return;
+
+    const folder = {
+      id: crypto.randomUUID(),
+      name,
+      des,
+      count: 0,
+    };
+
+    await window.pasteora.addFolder(name, des);
+
+    setFolders((current) => [...current, folder]);
+    setSelectedFolder(folder.id);
+    setFolderName("");
+    setFolderDes("");
+    setFolderModalOpen(false);
+  };
 
   const selectedFolderData = folders.find((f) => f.id === selectedFolder);
 
@@ -84,21 +123,7 @@ const SavedSnippets = () => {
     return result;
   }, [snippets, selectedFolder, query]);
 
-  function createFolder() {
-    const name = folderName.trim();
-    if (!name) return;
-
-    const folder = {
-      id: crypto.randomUUID(),
-      name,
-      count: 0,
-    };
-
-    setFolders((current) => [...current, folder]);
-    setSelectedFolder(folder.id);
-    setFolderName("");
-    setFolderModalOpen(false);
-  }
+  function createFolder() {}
 
   function deleteFolder() {
     if (selectedFolder === "all" || selectedFolder === "favorites") return;
@@ -288,10 +313,12 @@ const SavedSnippets = () => {
         {folderModalOpen && (
           <CreateFolderModal
             name={folderName}
+            des={folderDes}
             onChange={setFolderName}
-            onCreate={createFolder}
+            onCreate={addFolder}
             onCancel={() => {
               setFolderName("");
+              setFolderDes("");
               setFolderModalOpen(false);
             }}
           />
@@ -386,7 +413,7 @@ function SavedSnippetCard({ snippet, onToggleFavorite }) {
   );
 }
 
-function CreateFolderModal({ name, onChange, onCreate, onCancel }) {
+function CreateFolderModal({ name, des, onChange, onCreate, onCancel }) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 backdrop-blur-[2px]"
@@ -426,6 +453,23 @@ function CreateFolderModal({ name, onChange, onCreate, onCancel }) {
           <input
             autoFocus
             value={name}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onCreate();
+            }}
+            placeholder="e.g. React Hooks"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+          />
+        </div>
+
+        <div className="mt-5">
+          <label className="mb-1.5 block text-xs font-medium text-slate-600">
+            Folder Description
+          </label>
+
+          <input
+            autoFocus
+            value={des}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") onCreate();
