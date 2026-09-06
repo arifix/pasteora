@@ -244,8 +244,6 @@ function incrementCopyCount(id) {
 
 // Add snippet folder
 function addFolder(name, description = null) {
-  console.log({ name, description });
-
   const cleanName = name.trim();
 
   if (!cleanName) {

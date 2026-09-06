@@ -11,7 +11,10 @@ const {
   getClipCountByType,
   incrementCopyCount,
   addFolder,
+  getFolder,
   getFolders,
+  renameFolder,
+  deleteFolder,
 } = require("./database");
 
 const {
@@ -51,8 +54,20 @@ ipcMain.handle("clips:add-folder", (_, name, description) => {
   return addFolder(name, description);
 });
 
+ipcMain.handle("clips:get-folder", (_, id) => {
+  return getFolder(id);
+});
+
 ipcMain.handle("clips:get-folders", () => {
   return getFolders();
+});
+
+ipcMain.handle("clips:rename-folder", (_, id, newName) => {
+  return renameFolder(id, newName);
+});
+
+ipcMain.handle("clips:delete-folder", (_, id) => {
+  return deleteFolder(id);
 });
 
 // save a reference to the Tray object globally to avoid garbage collection
@@ -99,8 +114,6 @@ app.whenReady().then(() => {
   tray.setToolTip("Pasteora");
 
   const folders = getFolders();
-
-  console.log("Folders:", folders);
 
   const folderItems = folders.map((folder) => ({
     label: folder.name,

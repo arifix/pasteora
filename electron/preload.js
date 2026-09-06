@@ -18,7 +18,14 @@ contextBridge.exposeInMainWorld("pasteora", {
   addFolder: (name, description) =>
     ipcRenderer.invoke("clips:add-folder", name, description),
 
-  getFolders: () => ipcRenderer.invoke("clips:get-folders"),
+  getFolder: () => ipcRenderer.invoke("clips:get-folder"),
+
+  getFolders: (id) => ipcRenderer.invoke("clips:get-folders", id),
+
+  renameFolder: (id, newName) =>
+    ipcRenderer.invoke("clips:rename-folder", id, newName),
+
+  deleteFolder: (id) => ipcRenderer.invoke("clips:delete-folder", id),
 
   onClipboardNew: (callback) => {
     const listener = (_, clip) => {
