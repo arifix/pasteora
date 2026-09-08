@@ -10,7 +10,6 @@ import {
   Folder,
 } from "lucide-react";
 import icon from "../../assets/icon.png";
-import PasteModal from "./PasteModal";
 
 const menuItems = [
   {
@@ -114,17 +113,6 @@ const Sidebar = ({ onPaste }) => {
         confirmLabel="Clear all"
         onConfirm={() => setConfirmOpen(false)}
         onCancel={() => setConfirmOpen(false)}
-      />
-
-      <PasteModal
-        open={pasteOpen}
-        value={pasteValue}
-        onChange={setPasteValue}
-        onSubmit={saveNote}
-        onCancel={() => {
-          setPasteOpen(false);
-          setPasteValue("");
-        }}
       />
     </aside>
   );

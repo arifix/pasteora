@@ -147,7 +147,7 @@ export default Preferences;
 
 function PreferenceSection({ title, children }) {
   return (
-    <section className="mb-7">
+    <section className="mb-7 opacity-60">
       <SectionTitle title={title} />
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         {children}
