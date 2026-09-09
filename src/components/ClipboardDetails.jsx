@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { TYPE_META } from "../lib/typeMeta";
-import Stat from "./Stat";
+import Stat from "./elements/Stat";
 import {
   Copy,
   Check,

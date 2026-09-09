@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import Sidebar from "../components/Sidebar";
-import SearchBar from "../components/SearchBar";
+import SearchBar from "../components/parts/SearchBar";
 import ClipboardCard from "../components/ClipboardCard";
-import NoResult from "../components/NoResult";
+import NoResult from "../components/parts/NoResult";
 import ClipboardDetails from "../components/ClipboardDetails";
 
 const normalizeClip = (clip) => ({
