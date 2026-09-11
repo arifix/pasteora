@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { TYPE_META } from "../lib/typeMeta";
-import Stat from "./elements/Stat";
 import {
   Copy,
   Check,
@@ -13,6 +12,7 @@ import {
   Repeat,
   Type as TypeIcon,
 } from "lucide-react";
+import Stat from "./parts/Stat";
 import { lineCount, formatFullDate, formatBytes } from "../utils/const";
 
 const ClipboardDetails = ({ item, onClose }) => {

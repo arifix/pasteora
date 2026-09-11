@@ -3,6 +3,11 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("pasteora", {
   getClips: () => ipcRenderer.invoke("clips:get"),
 
+  getClipCountByType: () => ipcRenderer.invoke("clips:type-count"),
+
+  getFolders: (id) => ipcRenderer.invoke("clips:get-folders", id),
+
+  /*
   addClip: (content, type) => ipcRenderer.invoke("clips:add", content, type),
 
   deleteClip: (id) => ipcRenderer.invoke("clips:delete", id),
@@ -11,8 +16,6 @@ contextBridge.exposeInMainWorld("pasteora", {
 
   clearClips: () => ipcRenderer.invoke("clips:clear"),
 
-  getClipCountByType: () => ipcRenderer.invoke("clips:type-count"),
-
   incrementCopyCount: () => ipcRenderer.invoke("clips:increase-copy-count"),
 
   addFolder: (name, description) =>
@@ -20,12 +23,12 @@ contextBridge.exposeInMainWorld("pasteora", {
 
   getFolder: () => ipcRenderer.invoke("clips:get-folder"),
 
-  getFolders: (id) => ipcRenderer.invoke("clips:get-folders", id),
-
+  
   renameFolder: (id, newName) =>
     ipcRenderer.invoke("clips:rename-folder", id, newName),
 
   deleteFolder: (id) => ipcRenderer.invoke("clips:delete-folder", id),
+  */
 
   onClipboardNew: (callback) => {
     const listener = (_, clip) => {

@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from "react";
+import History from "./pages/History";
 import Snippets from "./pages/Snippets";
-import SavedSnippets from "./pages/SavedSnippets";
 import Preferences from "./pages/Preferences";
 import Account from "./pages/Account";
 import { appContext } from "./contexts/appContext";
 
 const App = () => {
-  const [currentPage, setCurrentPage] = useState("snippets");
+  const [currentPage, setCurrentPage] = useState("history");
 
   const appValues = useMemo(() => {
     return {
@@ -17,8 +17,8 @@ const App = () => {
 
   return (
     <appContext.Provider value={appValues}>
+      {currentPage == "history" && <History />}
       {currentPage == "snippets" && <Snippets />}
-      {currentPage == "saved-snippets" && <SavedSnippets />}
       {currentPage == "account" && <Account />}
       {currentPage == "preferences" && <Preferences />}
     </appContext.Provider>

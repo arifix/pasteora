@@ -9,7 +9,9 @@ const NoResult = ({ title, subtitle }) => {
         </div>
       </div>
       <h3 className="text-lg text-slate-800">{title}</h3>
-      <p className="mt-1 leading-relaxed text-slate-400 text-sm font-light">{subtitle}</p>
+      <p className="mt-1 leading-relaxed text-slate-400 text-sm font-light">
+        {subtitle}
+      </p>
     </div>
   );
 };

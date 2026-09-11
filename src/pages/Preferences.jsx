@@ -1,8 +1,13 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
+import PreferenceSection from "../components/parts/PreferenceSection";
+import PreferenceRow from "../components/parts/PreferenceRow";
+import PreferenceToggle from "../components/parts/PreferenceToggle";
+import ConfirmModal from "../components/modal/ConfirmModal";
 
 const Preferences = ({ onClearHistory }) => {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [launchAtStartup, setLaunchAtStartup] = useState(true);
   const [showTray, setShowTray] = useState(true);
   const [clipboardMonitoring, setClipboardMonitoring] = useState(true);
@@ -47,14 +52,17 @@ const Preferences = ({ onClearHistory }) => {
               title="Launch at startup"
               description="Start Pasteora automatically with your computer"
             >
-              <Toggle enabled={launchAtStartup} onChange={setLaunchAtStartup} />
+              <PreferenceToggle
+                enabled={launchAtStartup}
+                onChange={setLaunchAtStartup}
+              />
             </PreferenceRow>
 
             <PreferenceRow
               title="Show in tray"
               description="Keep Pasteora accessible from the system tray"
             >
-              <Toggle enabled={showTray} onChange={setShowTray} />
+              <PreferenceToggle enabled={showTray} onChange={setShowTray} />
             </PreferenceRow>
           </PreferenceSection>
 
@@ -63,7 +71,7 @@ const Preferences = ({ onClearHistory }) => {
               title="Clipboard monitoring"
               description="Automatically save copied content"
             >
-              <Toggle
+              <PreferenceToggle
                 enabled={clipboardMonitoring}
                 onChange={setClipboardMonitoring}
               />
@@ -89,7 +97,7 @@ const Preferences = ({ onClearHistory }) => {
               title="Ignore duplicate copies"
               description="Increase copy count instead of creating duplicates"
             >
-              <Toggle
+              <PreferenceToggle
                 enabled={ignoreDuplicates}
                 onChange={setIgnoreDuplicates}
               />
@@ -101,19 +109,27 @@ const Preferences = ({ onClearHistory }) => {
               title="Copy on click"
               description="Copy a snippet when selecting it"
             >
-              <Toggle enabled={copyOnClick} onChange={setCopyOnClick} />
+              <PreferenceToggle
+                enabled={copyOnClick}
+                onChange={setCopyOnClick}
+              />
             </PreferenceRow>
 
             <PreferenceRow
               title="Notifications"
               description="Show notifications for clipboard activity"
             >
-              <Toggle enabled={notifications} onChange={setNotifications} />
+              <PreferenceToggle
+                enabled={notifications}
+                onChange={setNotifications}
+              />
             </PreferenceRow>
           </PreferenceSection>
 
           <section>
-            <SectionTitle title="Data" />
+            <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Data
+            </h2>
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
               <div className="flex items-center justify-between gap-4">
@@ -128,7 +144,7 @@ const Preferences = ({ onClearHistory }) => {
 
                 <button
                   type="button"
-                  onClick={onClearHistory}
+                  onClick={() => setConfirmOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -139,58 +155,17 @@ const Preferences = ({ onClearHistory }) => {
           </section>
         </div>
       </main>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title="Clear clipboard history?"
+        message="This will permanently remove all non-pinned items from your history. Pinned items will be kept."
+        confirmLabel="Clear all"
+        onConfirm={() => setConfirmOpen(false)}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </div>
   );
 };
 
 export default Preferences;
-
-function PreferenceSection({ title, children }) {
-  return (
-    <section className="mb-7 opacity-60">
-      <SectionTitle title={title} />
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function SectionTitle({ title }) {
-  return (
-    <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
-      {title}
-    </h2>
-  );
-}
-
-function PreferenceRow({ title, description, children }) {
-  return (
-    <div className="flex items-center justify-between gap-6 border-b border-slate-100 px-4 py-3.5 last:border-0">
-      <div className="min-w-0">
-        <h3 className="text-sm font-medium text-slate-800">{title}</h3>
-        <p className="mt-0.5 text-xs leading-5 text-slate-500">{description}</p>
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ enabled, onChange }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!enabled)}
-      aria-pressed={enabled}
-      className={`relative h-5 w-9 rounded-full transition ${
-        enabled ? "bg-blue-600" : "bg-slate-200"
-      }`}
-    >
-      <span
-        className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition ${
-          enabled ? "left-[18px]" : "left-0.5"
-        }`}
-      />
-    </button>
-  );
-}

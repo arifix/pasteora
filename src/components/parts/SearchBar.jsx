@@ -20,7 +20,7 @@ const SearchBar = ({ value, onChange, resultCount }) => {
           </button>
         )}
       </div>
-      <span className="shrink-0 text-sm font-medium tabular-nums text-slate-400">
+      <span className="shrink-0 text-sm font-medium tabular-nums text-slate-400 min-w-20">
         {resultCount} {resultCount === 1 ? "result" : "results"}
       </span>
     </div>

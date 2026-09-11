@@ -1,6 +1,5 @@
 import { ChevronRight, Cloud, LogOut, UserRound } from "lucide-react";
 import Sidebar from "../components/Sidebar";
-import SectionTitle from "../components/parts/SectionTitle";
 import AccountSettingRow from "../components/parts/AccountSettingRow";
 
 const Account = () => {
@@ -10,7 +9,6 @@ const Account = () => {
 
       <main className="flex flex-1 flex-col overflow-auto">
         <div className="mx-auto w-full max-w-3xl px-6 py-7">
-          {/* Header */}
           <div className="mb-7">
             <h1 className="text-lg font-semibold text-slate-900">Account</h1>
 
@@ -19,8 +17,7 @@ const Account = () => {
             </p>
           </div>
 
-          {/* Profile */}
-          <section className="mb-7 opacity-60">
+          <section className="mb-7 opacity-60 pointer-events-none">
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-50 text-sm font-semibold text-blue-600">
@@ -45,9 +42,10 @@ const Account = () => {
             </div>
           </section>
 
-          {/* Account */}
-          <section className="mb-7 opacity-60">
-            <SectionTitle title="Account" />
+          <section className="mb-7 opacity-60 pointer-events-none">
+            <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Account
+            </h2>
 
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
               <AccountSettingRow
@@ -64,9 +62,10 @@ const Account = () => {
             </div>
           </section>
 
-          {/* Danger */}
           <section className="opacity-60">
-            <SectionTitle title="Account actions" />
+            <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Account actions
+            </h2>
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
               <div className="flex items-center justify-between gap-4">
