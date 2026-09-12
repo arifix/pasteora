@@ -71,7 +71,7 @@ const History = () => {
     });
   }, [items, filter, query]);
 
-  const selected = useMemo(
+  const clipboardSelected = useMemo(
     () => items.find((i) => i.id === selectedClipId) ?? null,
     [items, selectedClipId],
   );
@@ -83,9 +83,7 @@ const History = () => {
       <main className="flex flex-1 flex-col overflow-hidden">
         <header className="shrink-0 border-b border-slate-200 bg-white p-3">
           <div className="flex items-center justify-between gap-4">
-            <h1 className="font-semibold text-slate-900">
-              Clipboard History
-            </h1>
+            <h1 className="font-semibold text-slate-900">Clipboard History</h1>
             <SearchBar
               value={query}
               onChange={setQuery}
@@ -185,9 +183,9 @@ const History = () => {
         </div>
       </main>
 
-      {selected && (
+      {clipboardSelected && (
         <ClipboardDetails
-          item={selected}
+          item={clipboardSelected}
           onClose={() => setSelectedClipId(null)}
         />
       )}

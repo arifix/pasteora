@@ -20,20 +20,14 @@ const ClipboardDetails = ({ item, onClose }) => {
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
 
-  const handleCopy = async () => {
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+  const handleCopy = () => {};
 
-    await window.pasteora.incrementCopyCount(item.id);
-  };
+  const handlePinToggle = () => {};
 
-  const pinUnpin = async () => {
-    await window.pasteora.togglePin(item.id);
-    alert("Ok");
-  };
+  const handleDelete = () => {};
 
   return (
-    <aside className="flex w-xs shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
+    <aside className="flex w-sm shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
       <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
         <div className="flex items-center gap-3">
           <span
@@ -56,8 +50,18 @@ const ClipboardDetails = ({ item, onClose }) => {
       </div>
 
       <div className="flex-1 overflow-auto p-4">
-        <pre className="whitespace-pre-wrap wrap-break-words rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-mono text-sm leading-relaxed text-slate-700">
-          {item.content}
+        <pre className="rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-sm leading-relaxed">
+          {item.content.split("\n").map((line, index) => (
+            <div key={index} className="flex min-w-0">
+              <span className="mr-4 w-4 shrink-0 select-none text-right text-slate-400">
+                {index + 1}
+              </span>
+
+              <span className="min-w-0 whitespace-pre-wrap break-words text-slate-700">
+                {line}
+              </span>
+            </div>
+          ))}
         </pre>
       </div>
 
@@ -85,12 +89,12 @@ const ClipboardDetails = ({ item, onClose }) => {
 
         <div className="mt-4 flex items-center gap-2">
           <button
-            onClick={handleCopy}
             className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium transition hover:cursor-pointer ${
               copied
                 ? "bg-emerald-50 text-emerald-600"
                 : "bg-slate-800 text-white hover:bg-slate-700"
             }`}
+            onClick={handleCopy}
           >
             {copied ? (
               <>
@@ -105,7 +109,7 @@ const ClipboardDetails = ({ item, onClose }) => {
           <button
             title={item.pinned ? "Unpin" : "Pin"}
             className="flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-500 transition hover:cursor-pointer hover:bg-amber-50 hover:text-amber-600"
-            onClick={pinUnpin}
+            onClick={handlePinToggle}
           >
             {item.pinned ? (
               <PinOff className="h-4 w-4" />
@@ -116,6 +120,7 @@ const ClipboardDetails = ({ item, onClose }) => {
           <button
             title="Delete"
             className="flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-500 transition hover:cursor-pointer hover:bg-rose-50 hover:text-rose-600"
+            onClick={handleDelete}
           >
             <Trash2 className="h-4 w-4" />
           </button>

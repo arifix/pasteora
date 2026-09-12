@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import FolderItem from "../components/parts/FolderItem";
+import FolderModal from "../components/modal/FolderModal";
 
 const INITIAL_SNIPPETS = [
   {
@@ -45,6 +46,7 @@ const Snippets = () => {
   const [folders, setFolders] = useState([]);
   const [snippets, setSnippets] = useState(INITIAL_SNIPPETS);
   const [selectedFolder, setSelectedFolder] = useState("all");
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
 
   const loadFolders = async () => {
     try {
@@ -59,6 +61,12 @@ const Snippets = () => {
     loadFolders();
   }, []);
 
+  const handleAddFolder = () => {};
+
+  const handleRenameFolder = () => {};
+
+  const handleDeleteFolder = () => {};
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-slate-800">
       <Sidebar />
@@ -72,8 +80,8 @@ const Snippets = () => {
 
             <button
               type="button"
-              onClick={() => setFolderModalOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-700"
+              onClick={() => setFolderModalOpen(true)}
             >
               <FolderPlus className="h-3.5 w-3.5" />
               New Folder
@@ -136,6 +144,14 @@ const Snippets = () => {
           </aside>
         </div>
       </main>
+
+      {folderModalOpen && (
+        <FolderModal
+          onCancel={() => {
+            setFolderModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 };
