@@ -1,35 +1,33 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("pasteora", {
+  // CLIPS
   getClips: () => ipcRenderer.invoke("clips:get"),
 
-  getClipCountByType: () => ipcRenderer.invoke("clips:type-count"),
+  getClip: (id) => ipcRenderer.invoke("clips:get-one", id),
 
-  getFolders: (id) => ipcRenderer.invoke("clips:get-folders", id),
-
-  /*
-  addClip: (content, type) => ipcRenderer.invoke("clips:add", content, type),
+  addClip: (content, type = "text") =>
+    ipcRenderer.invoke("clips:add", content, type),
 
   deleteClip: (id) => ipcRenderer.invoke("clips:delete", id),
 
-  togglePin: (id) => ipcRenderer.invoke("clips:toggle-pin", id),
+  deleteAllClips: () => ipcRenderer.invoke("clips:delete-all"),
 
   clearClips: () => ipcRenderer.invoke("clips:clear"),
 
-  incrementCopyCount: () => ipcRenderer.invoke("clips:increase-copy-count"),
+  togglePin: (id) => ipcRenderer.invoke("clips:toggle-pin", id),
 
-  addFolder: (name, description) =>
-    ipcRenderer.invoke("clips:add-folder", name, description),
+  incrementCopyCount: (id) =>
+    ipcRenderer.invoke("clips:increase-copy-count", id),
 
-  getFolder: () => ipcRenderer.invoke("clips:get-folder"),
+  incrementViewCount: (id) =>
+    ipcRenderer.invoke("clips:increase-view-count", id),
 
-  
-  renameFolder: (id, newName) =>
-    ipcRenderer.invoke("clips:rename-folder", id, newName),
+  searchClips: (query) => ipcRenderer.invoke("clips:search", query),
 
-  deleteFolder: (id) => ipcRenderer.invoke("clips:delete-folder", id),
-  */
+  getClipCountByType: () => ipcRenderer.invoke("clips:type-count"),
 
+  // CLIPBOARD EVENTS
   onClipboardNew: (callback) => {
     const listener = (_, clip) => {
       callback(clip);
@@ -53,4 +51,80 @@ contextBridge.exposeInMainWorld("pasteora", {
       ipcRenderer.removeListener("clipboard:updated", listener);
     };
   },
+
+  // New generic clip change event
+  onClipsChanged: (callback) => {
+    const listener = (_, clip) => {
+      callback(clip);
+    };
+
+    ipcRenderer.on("clips:changed", listener);
+
+    return () => {
+      ipcRenderer.removeListener("clips:changed", listener);
+    };
+  },
+
+  // FOLDERS
+  addFolder: (name, description = null) =>
+    ipcRenderer.invoke("folders:add", name, description),
+
+  getFolders: () => ipcRenderer.invoke("folders:get"),
+
+  getFolder: (id) => ipcRenderer.invoke("folders:get-one", id),
+
+  renameFolder: (id, name) => ipcRenderer.invoke("folders:rename", id, name),
+
+  updateFolderDescription: (id, description) =>
+    ipcRenderer.invoke("folders:update-description", id, description),
+
+  updateFolderOrder: (id, sortOrder) =>
+    ipcRenderer.invoke("folders:update-order", id, sortOrder),
+
+  deleteFolder: (id) => ipcRenderer.invoke("folders:delete", id),
+
+  // Open folder from tray
+  onOpenFolder: (callback) => {
+    const listener = (_, folderId) => {
+      callback(folderId);
+    };
+
+    ipcRenderer.on("folders:open", listener);
+
+    return () => {
+      ipcRenderer.removeListener("folders:open", listener);
+    };
+  },
+
+  // SNIPPETS
+  addSnippet: (folderId, title, content, type = "text") =>
+    ipcRenderer.invoke("snippets:add", folderId, title, content, type),
+
+  getSnippet: (id) => ipcRenderer.invoke("snippets:get-one", id),
+
+  getSnippetsByFolder: (folderId) =>
+    ipcRenderer.invoke("snippets:get-by-folder", folderId),
+
+  getAllSnippets: () => ipcRenderer.invoke("snippets:get-all"),
+
+  searchSnippets: (query, folderId = null) =>
+    ipcRenderer.invoke("snippets:search", query, folderId),
+
+  updateSnippet: (id, title, content, type = "text") =>
+    ipcRenderer.invoke("snippets:update", id, title, content, type),
+
+  deleteSnippet: (id) => ipcRenderer.invoke("snippets:delete", id),
+
+  incrementSnippetCopyCount: (id) =>
+    ipcRenderer.invoke("snippets:increase-copy-count", id),
+
+  incrementSnippetViewCount: (id) =>
+    ipcRenderer.invoke("snippets:increase-view-count", id),
+
+  updateSnippetOrder: (id, sortOrder) =>
+    ipcRenderer.invoke("snippets:update-order", id, sortOrder),
+
+  // Save an existing clipboard item into a snippet folder
+  saveClipAsSnippet: (clipId, folderId, title = null) =>
+    ipcRenderer.invoke("snippets:save-clip", clipId, folderId, title),
 });

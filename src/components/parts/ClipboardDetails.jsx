@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TYPE_META } from "../lib/typeMeta";
+import { TYPE_META } from "../../lib/typeMeta";
 import {
   Copy,
   Check,
@@ -12,8 +12,8 @@ import {
   Repeat,
   Type as TypeIcon,
 } from "lucide-react";
-import Stat from "./parts/Stat";
-import { lineCount, formatFullDate, formatBytes } from "../utils/const";
+import Stat from "../parts/Stat";
+import { lineCount, formatFullDate, formatBytes } from "../../utils/helper";
 
 const ClipboardDetails = ({ item, onClose }) => {
   const [copied, setCopied] = useState(false);

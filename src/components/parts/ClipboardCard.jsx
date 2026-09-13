@@ -1,7 +1,7 @@
 import { Copy, Pin, PinOff, Trash2, Check } from "lucide-react";
 import { useState } from "react";
-import { TYPE_META } from "../lib/typeMeta";
-import { truncate, lineCount, formatRelativeTime } from "../utils/const";
+import { TYPE_META } from "../../lib/typeMeta";
+import { truncate, lineCount, formatRelativeTime } from "../../utils/helper";
 
 const ClipboardCard = ({ item, active, onSelect }) => {
   const [copied, setCopied] = useState(false);

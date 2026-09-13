@@ -1,25 +1,27 @@
 const Database = require("better-sqlite3");
 const path = require("path");
-const fs = require("fs");
 const crypto = require("crypto");
 const { app } = require("electron");
 
-function generateContentHash(content) {
-  return crypto.createHash("sha256").update(content, "utf8").digest("hex");
-}
-
+// Database
 const userDataPath = app.getPath("userData");
-
-if (!fs.existsSync(userDataPath)) {
-  fs.mkdirSync(userDataPath, { recursive: true });
-}
-
 const dbPath = path.join(userDataPath, "pasteora.db");
+
 const db = new Database(dbPath);
 
 db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
 
-// Create clips table & saved snippets/custom folders with indexing
+// Helpers
+function generateId() {
+  return crypto.randomUUID();
+}
+
+function generateContentHash(content) {
+  return crypto.createHash("sha256").update(content).digest("hex");
+}
+
+// Tables
 db.exec(`
   CREATE TABLE IF NOT EXISTS clips (
     id TEXT PRIMARY KEY,
@@ -42,6 +44,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_clips_last_copied_at ON clips(last_copied_at);
   CREATE INDEX IF NOT EXISTS idx_clips_pinned ON clips(is_pinned);
   CREATE INDEX IF NOT EXISTS idx_clips_type ON clips(type);
+  CREATE INDEX IF NOT EXISTS idx_clips_deleted_at  ON clips(deleted_at);
 
   CREATE TABLE IF NOT EXISTS snippet_folders (
     id TEXT PRIMARY KEY,
@@ -58,44 +61,37 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_snippet_folders_created_at ON snippet_folders(created_at);
   CREATE INDEX IF NOT EXISTS idx_snippet_folders_updated_at ON snippet_folders(updated_at);
 
-  CREATE TABLE IF NOT EXISTS saved_snippets (
+  CREATE TABLE IF NOT EXISTS snippets_items (
     id TEXT PRIMARY KEY,
-    clip_id TEXT NOT NULL,
     folder_id TEXT NOT NULL,
-    title TEXT,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'text',
     sort_order INTEGER NOT NULL DEFAULT 0,
-    saved_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    last_copied_at TEXT,
+    copy_count INTEGER NOT NULL DEFAULT 0,
+    last_viewed_at TEXT,
+    view_count INTEGER NOT NULL DEFAULT 0,
     deleted_at TEXT,
 
-    FOREIGN KEY (clip_id) REFERENCES clips(id) ON DELETE CASCADE,
     FOREIGN KEY (folder_id) REFERENCES snippet_folders(id) ON DELETE CASCADE
   );
 
-
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_saved_snippets_clip_folder ON saved_snippets(clip_id, folder_id) WHERE deleted_at IS NULL;
-  CREATE INDEX IF NOT EXISTS idx_saved_snippets_clip_id ON saved_snippets(clip_id);
-  CREATE INDEX IF NOT EXISTS idx_saved_snippets_folder_id  ON saved_snippets(folder_id);
-  CREATE INDEX IF NOT EXISTS idx_saved_snippets_saved_at ON saved_snippets(saved_at);
-  CREATE INDEX IF NOT EXISTS idx_saved_snippets_updated_at ON saved_snippets(updated_at);
-  CREATE INDEX IF NOT EXISTS idx_saved_snippets_deleted_at ON saved_snippets(deleted_at);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_snippets_items_folder_hash ON snippets_items(folder_id, content_hash) WHERE deleted_at IS NULL;
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_folder_id ON snippets_items(folder_id);
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_created_at ON snippets_items(created_at);
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_updated_at ON snippets_items(updated_at);
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_last_copied_at ON snippets_items(last_copied_at);
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_last_viewed_at ON snippets_items(last_viewed_at);
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_type ON snippets_items(type);
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_deleted_at ON snippets_items(deleted_at);
+  CREATE INDEX IF NOT EXISTS idx_snippets_items_sort_order ON snippets_items(folder_id, sort_order);
 `);
 
-// Debug Database
-// console.log("Database exists:", fs.existsSync(dbPath));
-
-// console.log(
-//   "Database size:",
-//   fs.existsSync(dbPath) ? `${fs.statSync(dbPath).size} bytes` : "Not found",
-// );
-
-// const tables = db
-//   .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
-//   .all();
-
-// console.log("Tables:", tables);
-
-// Add clip (if existing increase copy count)
+// CLIPS
 function addClip(content, type = "text") {
   if (!content || !content.trim()) {
     return null;
@@ -103,128 +99,102 @@ function addClip(content, type = "text") {
 
   const cleanContent = content;
   const contentHash = generateContentHash(cleanContent);
+  const now = new Date().toISOString();
 
-  // Check if this exact clipboard content already exists
   const existing = db
-    .prepare(`SELECT * FROM clips WHERE content_hash = ?`)
+    .prepare(
+      `
+      SELECT *
+      FROM clips
+      WHERE content_hash = ?
+        AND deleted_at IS NULL
+      LIMIT 1
+    `,
+    )
     .get(contentHash);
 
   if (existing) {
-    const now = new Date().toISOString();
-
     db.prepare(
-      `UPDATE clips SET copy_count = copy_count + 1, last_copied_at = ?, updated_at = ? WHERE id = ?`,
-    ).run(now, now, existing.id);
+      `
+      UPDATE clips
+      SET
+        copy_count = copy_count + 1,
+        last_copied_at = ?,
+        updated_at = ?,
+        type = ?
+      WHERE id = ?
+    `,
+    ).run(now, now, type, existing.id);
 
-    return {
-      ...existing,
-      copy_count: existing.copy_count + 1,
-      last_copied_at: now,
-      updated_at: now,
-      isNew: false,
-    };
+    return getClip(existing.id);
   }
 
-  // New clipboard item
-  const now = new Date().toISOString();
-  const id = crypto.randomUUID();
+  const id = generateId();
 
-  const stmt =
-    db.prepare(`INSERT INTO clips (id, content, content_hash, type, is_pinned, copy_count, view_count, created_at, updated_at, last_copied_at, last_viewed_at, deleted_at)
-    VALUES (?, ?, ?, ?, 0, 1, 0, ?, ?, ?, NULL, NULL)`);
-  stmt.run(id, cleanContent, contentHash, type, now, now, now);
+  db.prepare(
+    `
+    INSERT INTO clips (
+      id,
+      content,
+      content_hash,
+      type,
+      is_pinned,
+      copy_count,
+      view_count,
+      created_at,
+      updated_at,
+      last_copied_at,
+      last_viewed_at,
+      deleted_at
+    )
+    VALUES (
+      ?, ?, ?, ?, 0, 1, 0, ?, ?, ?, NULL, NULL
+    )
+  `,
+  ).run(id, cleanContent, contentHash, type, now, now, now);
 
-  return {
-    id,
-    content: cleanContent,
-    content_hash: contentHash,
-    type,
-    is_pinned: 0,
-    copy_count: 0,
-    view_count: 0,
-    created_at: now,
-    updated_at: now,
-    last_copied_at: now,
-    last_viewed_at: null,
-    deleted_at: null,
-    isNew: true,
-  };
+  return getClip(id);
 }
 
-// Get all clips
 function getClips() {
   return db
     .prepare(
-      `SELECT id, content, type, is_pinned, copy_count, view_count, created_at FROM clips ORDER BY is_pinned DESC, created_at DESC`,
-    )
-    .all();
-}
-
-// Get one clip
-function getClip(id) {
-  return db.prepare(`SELECT * FROM clips WHERE id = ?`).get(id);
-}
-
-// Delete clip
-function deleteClip(id) {
-  return db.prepare(`DELETE FROM clips WHERE id = ?`).run(id);
-}
-
-// Pin / Unpin clip
-function togglePin(id) {
-  return db
-    .prepare(
-      `UPDATE clips SET is_pinned = CASE WHEN is_pinned = 1 THEN 0 ELSE 1 END WHERE id = ?`,
-    )
-    .run(id);
-}
-
-// Delete all unpinned clips
-function clearClips() {
-  return db.prepare(`DELETE FROM clips WHERE is_pinned = 0`).run();
-}
-
-// Delete all clips
-function deleteAllClips() {
-  return db.prepare(` DELETE FROM clips`).run();
-}
-
-// Search clips
-function searchClips(searchTerm) {
-  return db
-    .prepare(
-      `SELECT id, content, type, is_pinned, created_at FROM clips WHERE content LIKE ? ORDER BY is_pinned DESC, created_at DESC`,
-    )
-    .all(`%${searchTerm}%`);
-}
-
-// Count clips
-function getClipCountByType() {
-  const rows = db
-    .prepare(
       `
-      SELECT type, is_pinned, COUNT(*) AS count
+      SELECT
+        id,
+        content,
+        type,
+        is_pinned,
+        copy_count,
+        view_count,
+        created_at,
+        updated_at,
+        last_copied_at,
+        last_viewed_at
       FROM clips
       WHERE deleted_at IS NULL
-      GROUP BY type, is_pinned
+      ORDER BY
+        is_pinned DESC,
+        created_at DESC
     `,
     )
     .all();
-
-  const counts = {};
-
-  for (const row of rows) {
-    if (row.is_pinned === 1) {
-      counts.pinned = (counts.pinned || 0) + row.count;
-    } else {
-      counts[row.type] = (counts[row.type] || 0) + row.count;
-    }
-  }
-
-  return counts;
 }
 
-function incrementCopyCount(id) {
+function getClip(id) {
+  return db
+    .prepare(
+      `
+      SELECT *
+      FROM clips
+      WHERE id = ?
+        AND deleted_at IS NULL
+    `,
+    )
+    .get(id);
+}
+
+function deleteClip(id) {
   const now = new Date().toISOString();
 
   return db
@@ -232,8 +202,7 @@ function incrementCopyCount(id) {
       `
       UPDATE clips
       SET
-        copy_count = copy_count + 1,
-        last_copied_at = ?,
+        deleted_at = ?,
         updated_at = ?
       WHERE id = ?
         AND deleted_at IS NULL
@@ -242,15 +211,184 @@ function incrementCopyCount(id) {
     .run(now, now, id);
 }
 
-// Add snippet folder
+function deleteAllClips() {
+  const now = new Date().toISOString();
+
+  return db
+    .prepare(
+      `
+      UPDATE clips
+      SET
+        deleted_at = ?,
+        updated_at = ?
+      WHERE deleted_at IS NULL
+    `,
+    )
+    .run(now, now);
+}
+
+function clearClips() {
+  const now = new Date().toISOString();
+
+  return db
+    .prepare(
+      `
+      UPDATE clips
+      SET
+        deleted_at = ?,
+        updated_at = ?
+      WHERE is_pinned = 0
+        AND deleted_at IS NULL
+    `,
+    )
+    .run(now, now);
+}
+
+function togglePin(id) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE clips
+    SET
+      is_pinned = CASE
+        WHEN is_pinned = 1 THEN 0
+        ELSE 1
+      END,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(now, id);
+
+  return getClip(id);
+}
+
+function incrementCopyCount(id) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE clips
+    SET
+      copy_count = copy_count + 1,
+      last_copied_at = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(now, now, id);
+
+  return getClip(id);
+}
+
+function incrementViewCount(id) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE clips
+    SET
+      view_count = view_count + 1,
+      last_viewed_at = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(now, now, id);
+
+  return getClip(id);
+}
+
+function searchClips(searchTerm) {
+  if (!searchTerm || !searchTerm.trim()) {
+    return getClips();
+  }
+
+  const term = `%${searchTerm.trim()}%`;
+
+  return db
+    .prepare(
+      `
+      SELECT
+        id,
+        content,
+        type,
+        is_pinned,
+        copy_count,
+        view_count,
+        created_at,
+        updated_at,
+        last_copied_at,
+        last_viewed_at
+      FROM clips
+      WHERE deleted_at IS NULL
+        AND content LIKE ?
+      ORDER BY
+        is_pinned DESC,
+        created_at DESC
+    `,
+    )
+    .all(term);
+}
+
+function getClipCountByType() {
+  const rows = db
+    .prepare(
+      `
+      SELECT
+        type,
+        COUNT(*) AS count
+      FROM clips
+      WHERE deleted_at IS NULL
+        AND is_pinned = 0
+      GROUP BY type
+    `,
+    )
+    .all();
+
+  const pinned = db
+    .prepare(
+      `
+      SELECT COUNT(*) AS count
+      FROM clips
+      WHERE deleted_at IS NULL
+        AND is_pinned = 1
+    `,
+    )
+    .get();
+
+  const total = db
+    .prepare(
+      `
+      SELECT COUNT(*) AS count
+      FROM clips
+      WHERE deleted_at IS NULL
+    `,
+    )
+    .get();
+
+  const counts = {
+    all: total.count,
+    pinned: pinned.count,
+  };
+
+  for (const row of rows) {
+    counts[row.type] = row.count;
+  }
+
+  return counts;
+}
+
+// FOLDERS
 function addFolder(name, description = null) {
-  const cleanName = name.trim();
+  const cleanName = name?.trim();
 
   if (!cleanName) {
     return null;
   }
 
-  const id = crypto.randomUUID();
+  const id = generateId();
   const now = new Date().toISOString();
 
   db.prepare(
@@ -276,18 +414,19 @@ function getFolders() {
     .prepare(
       `
       SELECT
-        f.*,
+        f.id,
+        f.name,
+        f.description,
+        f.sort_order,
+        f.created_at,
+        f.updated_at,
         COUNT(s.id) AS snippet_count
       FROM snippet_folders f
-
-      LEFT JOIN saved_snippets s
+      LEFT JOIN snippets_items s
         ON s.folder_id = f.id
         AND s.deleted_at IS NULL
-
       WHERE f.deleted_at IS NULL
-
       GROUP BY f.id
-
       ORDER BY
         f.sort_order ASC,
         f.created_at DESC
@@ -301,17 +440,19 @@ function getFolder(id) {
     .prepare(
       `
       SELECT
-        f.*,
+        f.id,
+        f.name,
+        f.description,
+        f.sort_order,
+        f.created_at,
+        f.updated_at,
         COUNT(s.id) AS snippet_count
       FROM snippet_folders f
-
-      LEFT JOIN saved_snippets s
+      LEFT JOIN snippets_items s
         ON s.folder_id = f.id
         AND s.deleted_at IS NULL
-
       WHERE f.id = ?
         AND f.deleted_at IS NULL
-
       GROUP BY f.id
     `,
     )
@@ -319,7 +460,7 @@ function getFolder(id) {
 }
 
 function renameFolder(id, newName) {
-  const cleanName = newName.trim();
+  const cleanName = newName?.trim();
 
   if (!cleanName) {
     return null;
@@ -341,11 +482,55 @@ function renameFolder(id, newName) {
   return getFolder(id);
 }
 
+function updateFolderDescription(id, description) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippet_folders
+    SET
+      description = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(description || null, now, id);
+
+  return getFolder(id);
+}
+
+function updateFolderOrder(id, sortOrder) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippet_folders
+    SET
+      sort_order = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(sortOrder, now, id);
+
+  return getFolder(id);
+}
+
 function deleteFolder(id) {
   const now = new Date().toISOString();
 
   const transaction = db.transaction(() => {
-    // Soft delete folder
+    db.prepare(
+      `
+      UPDATE snippets_items
+      SET
+        deleted_at = ?,
+        updated_at = ?
+      WHERE folder_id = ?
+        AND deleted_at IS NULL
+    `,
+    ).run(now, now, id);
+
     db.prepare(
       `
       UPDATE snippet_folders
@@ -356,42 +541,344 @@ function deleteFolder(id) {
         AND deleted_at IS NULL
     `,
     ).run(now, now, id);
-
-    // Soft delete snippets saved inside this folder
-    db.prepare(
-      `
-      UPDATE saved_snippets
-      SET
-        deleted_at = ?,
-        updated_at = ?
-      WHERE folder_id = ?
-        AND deleted_at IS NULL
-    `,
-    ).run(now, now, id);
   });
 
   transaction();
 
-  return getFolder(id);
+  return true;
+}
+
+// SNIPPETS
+function addSnippet(folderId, title, content, type = "text") {
+  if (!folderId) {
+    return null;
+  }
+
+  const cleanTitle = title?.trim();
+  const cleanContent = content;
+
+  if (!cleanTitle || !cleanContent?.trim()) {
+    return null;
+  }
+
+  const folder = getFolder(folderId);
+
+  if (!folder) {
+    throw new Error("Folder not found");
+  }
+
+  const contentHash = generateContentHash(cleanContent);
+  const id = generateId();
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    INSERT INTO snippets_items (
+      id,
+      folder_id,
+      title,
+      content,
+      content_hash,
+      type,
+      sort_order,
+      created_at,
+      updated_at,
+      last_copied_at,
+      copy_count,
+      last_viewed_at,
+      view_count,
+      deleted_at
+    )
+    VALUES (
+      ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, 0, NULL, 0, NULL
+    )
+  `,
+  ).run(id, folderId, cleanTitle, cleanContent, contentHash, type, now, now);
+
+  return getSnippet(id);
+}
+
+function getSnippet(id) {
+  return db
+    .prepare(
+      `
+      SELECT
+        s.*,
+        f.name AS folder_name
+      FROM snippets_items s
+      INNER JOIN snippet_folders f
+        ON f.id = s.folder_id
+      WHERE s.id = ?
+        AND s.deleted_at IS NULL
+        AND f.deleted_at IS NULL
+    `,
+    )
+    .get(id);
+}
+
+function getSnippetsByFolder(folderId) {
+  return db
+    .prepare(
+      `
+      SELECT
+        id,
+        folder_id,
+        title,
+        content,
+        content_hash,
+        type,
+        sort_order,
+        created_at,
+        updated_at,
+        last_copied_at,
+        copy_count,
+        last_viewed_at,
+        view_count
+      FROM snippets_items
+      WHERE folder_id = ?
+        AND deleted_at IS NULL
+      ORDER BY
+        sort_order ASC,
+        created_at DESC
+    `,
+    )
+    .all(folderId);
+}
+
+function getAllSnippets() {
+  return db
+    .prepare(
+      `
+      SELECT
+        s.*,
+        f.name AS folder_name
+      FROM snippets_items s
+      INNER JOIN snippet_folders f
+        ON f.id = s.folder_id
+      WHERE s.deleted_at IS NULL
+        AND f.deleted_at IS NULL
+      ORDER BY
+        s.sort_order ASC,
+        s.created_at DESC
+    `,
+    )
+    .all();
+}
+
+function searchSnippets(searchTerm, folderId = null) {
+  if (!searchTerm || !searchTerm.trim()) {
+    return folderId ? getSnippetsByFolder(folderId) : getAllSnippets();
+  }
+
+  const term = `%${searchTerm.trim()}%`;
+
+  if (folderId) {
+    return db
+      .prepare(
+        `
+        SELECT
+          id,
+          folder_id,
+          title,
+          content,
+          content_hash,
+          type,
+          sort_order,
+          created_at,
+          updated_at,
+          last_copied_at,
+          copy_count,
+          last_viewed_at,
+          view_count
+        FROM snippets_items
+        WHERE folder_id = ?
+          AND deleted_at IS NULL
+          AND (
+            title LIKE ?
+            OR content LIKE ?
+          )
+        ORDER BY
+          sort_order ASC,
+          created_at DESC
+      `,
+      )
+      .all(folderId, term, term);
+  }
+
+  return db
+    .prepare(
+      `
+      SELECT
+        s.*,
+        f.name AS folder_name
+      FROM snippets_items s
+      INNER JOIN snippet_folders f
+        ON f.id = s.folder_id
+      WHERE s.deleted_at IS NULL
+        AND f.deleted_at IS NULL
+        AND (
+          s.title LIKE ?
+          OR s.content LIKE ?
+        )
+      ORDER BY
+        s.sort_order ASC,
+        s.created_at DESC
+    `,
+    )
+    .all(term, term);
+}
+
+function updateSnippet(id, title, content, type) {
+  const existing = getSnippet(id);
+
+  if (!existing) {
+    return null;
+  }
+
+  const cleanTitle = title?.trim();
+
+  if (!cleanTitle || !content?.trim()) {
+    return null;
+  }
+
+  const contentHash = generateContentHash(content);
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippets_items
+    SET
+      title = ?,
+      content = ?,
+      content_hash = ?,
+      type = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(cleanTitle, content, contentHash, type || "text", now, id);
+
+  return getSnippet(id);
+}
+
+function deleteSnippet(id) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippets_items
+    SET
+      deleted_at = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(now, now, id);
+
+  return true;
+}
+
+function incrementSnippetCopyCount(id) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippets_items
+    SET
+      copy_count = copy_count + 1,
+      last_copied_at = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(now, now, id);
+
+  return getSnippet(id);
+}
+
+function incrementSnippetViewCount(id) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippets_items
+    SET
+      view_count = view_count + 1,
+      last_viewed_at = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(now, now, id);
+
+  return getSnippet(id);
+}
+
+function updateSnippetOrder(id, sortOrder) {
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `
+    UPDATE snippets_items
+    SET
+      sort_order = ?,
+      updated_at = ?
+    WHERE id = ?
+      AND deleted_at IS NULL
+  `,
+  ).run(sortOrder, now, id);
+
+  return getSnippet(id);
+}
+
+// Save clipboard item as snippet
+function saveClipAsSnippet(clipId, folderId, title = null) {
+  const clip = getClip(clipId);
+
+  if (!clip) {
+    throw new Error("Clip not found");
+  }
+
+  const snippetTitle =
+    title?.trim() ||
+    clip.content.split("\n")[0].slice(0, 80) ||
+    "Untitled snippet";
+
+  return addSnippet(folderId, snippetTitle, clip.content, clip.type);
 }
 
 module.exports = {
   db,
-  dbPath,
-  userDataPath,
+
   addClip,
   getClips,
   getClip,
   deleteClip,
-  togglePin,
-  clearClips,
   deleteAllClips,
+  clearClips,
+  togglePin,
+  incrementCopyCount,
+  incrementViewCount,
   searchClips,
   getClipCountByType,
-  incrementCopyCount,
+
   addFolder,
   getFolders,
   getFolder,
-  deleteFolder,
   renameFolder,
+  updateFolderDescription,
+  updateFolderOrder,
+  deleteFolder,
+
+  addSnippet,
+  getSnippet,
+  getSnippetsByFolder,
+  getAllSnippets,
+  searchSnippets,
+  updateSnippet,
+  deleteSnippet,
+  incrementSnippetCopyCount,
+  incrementSnippetViewCount,
+  updateSnippetOrder,
+  saveClipAsSnippet,
 };

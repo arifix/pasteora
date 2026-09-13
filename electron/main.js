@@ -1,8 +1,17 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  Tray,
+  nativeImage,
+  clipboard,
+} = require("electron");
+
 const path = require("path");
-const { nativeImage } = require("electron/common");
 
 const {
+  // Clips
   addClip,
   getClips,
   deleteClip,
@@ -10,11 +19,17 @@ const {
   clearClips,
   getClipCountByType,
   incrementCopyCount,
+
+  // Folders
   addFolder,
   getFolder,
   getFolders,
   renameFolder,
   deleteFolder,
+
+  // Snippets
+  getSnippetsByFolder,
+  incrementSnippetCopyCount,
 } = require("./database");
 
 const {
@@ -22,36 +37,322 @@ const {
   stopClipboardWatcher,
 } = require("./clipboardWatcher");
 
+// ============================================================
+// Global State
+// ============================================================
+
+let mainWindow = null;
+let tray = null;
+let trayRefreshInterval = null;
+
+// ============================================================
+// Utility
+// ============================================================
+
+function showMainWindow() {
+  const wins = BrowserWindow.getAllWindows();
+
+  if (wins.length === 0) {
+    return createWindow();
+  }
+
+  const win = wins[0];
+
+  if (win.isMinimized()) {
+    win.restore();
+  }
+
+  win.show();
+  win.focus();
+
+  return win;
+}
+
+function truncateText(text, maxLength = 80) {
+  if (!text) {
+    return "";
+  }
+
+  const normalized = String(text)
+    .replace(/\r?\n/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength - 1)}…`;
+}
+
+function copyToClipboard(content) {
+  if (!content) {
+    return;
+  }
+
+  clipboard.writeText(String(content));
+}
+
+// ============================================================
+// Tray Menu
+// ============================================================
+
+function updateTrayMenu() {
+  if (!tray) {
+    return;
+  }
+
+  // ----------------------------------------------------------
+  // History
+  // ----------------------------------------------------------
+
+  const clips = getClips().slice(0, 100);
+
+  const historyItems = clips.map((clip) => ({
+    label: truncateText(clip.content, 25),
+
+    click: () => {
+      copyToClipboard(clip.content);
+
+      // Update copy statistics
+      try {
+        incrementCopyCount(clip.id);
+      } catch (error) {
+        console.error("Failed to update clip copy count:", error);
+      }
+    },
+  }));
+
+  const historyMenu = historyItems.length
+    ? historyItems
+    : [
+        {
+          label: "No clipboard history",
+          enabled: false,
+        },
+      ];
+
+  // ----------------------------------------------------------
+  // My Snippets
+  // ----------------------------------------------------------
+
+  const folders = getFolders();
+
+  const folderItems = folders.map((folder) => {
+    const snippets = getSnippetsByFolder(folder.id).slice(0, 10);
+
+    const snippetItems = snippets.map((snippet) => ({
+      label: truncateText(snippet.title || snippet.content, 25),
+
+      click: () => {
+        copyToClipboard(snippet.content);
+
+        // Update snippet copy statistics
+        try {
+          incrementSnippetCopyCount(snippet.id);
+        } catch (error) {
+          console.error("Failed to update snippet copy count:", error);
+        }
+      },
+    }));
+
+    return {
+      label: `${folder.name}${folder.snippet_count ? ` (${folder.snippet_count})` : ""}`,
+
+      submenu: snippetItems.length
+        ? snippetItems
+        : [
+            {
+              label: "No snippets",
+              enabled: false,
+            },
+          ],
+    };
+  });
+
+  const snippetsMenu = folderItems.length
+    ? folderItems
+    : [
+        {
+          label: "No folders yet",
+          enabled: false,
+        },
+      ];
+
+  // ----------------------------------------------------------
+  // Build Tray Menu
+  // ----------------------------------------------------------
+
+  const contextMenu = Menu.buildFromTemplate([
+    // Open app
+    {
+      label: "Open Pasteora",
+      click: () => {
+        const win = showMainWindow();
+
+        if (win && !win.isDestroyed()) {
+          win.focus();
+        }
+      },
+    },
+
+    {
+      type: "separator",
+    },
+
+    // History
+    {
+      label: "History",
+      submenu: historyMenu,
+    },
+
+    // My Snippets
+    {
+      label: "Snippets",
+      submenu: snippetsMenu,
+    },
+
+    {
+      type: "separator",
+    },
+
+    // Quit
+    {
+      label: "Quit Pasteora",
+      role: "quit",
+    },
+  ]);
+
+  tray.setContextMenu(contextMenu);
+}
+
+// ============================================================
+// Create Main Window
+// ============================================================
+
+function createWindow() {
+  const logoPath = path.join(__dirname, "../assets/logo.icns");
+
+  const logo = nativeImage.createFromPath(logoPath);
+
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 800,
+
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+
+    icon: logo,
+  });
+
+  mainWindow = win;
+
+  if (!app.isPackaged) {
+    win.loadURL("http://127.0.0.1:5173");
+  } else {
+    win.loadFile(path.join(__dirname, "../dist/index.html"));
+  }
+
+  // ----------------------------------------------------------
+  // Hide instead of destroy when window is closed
+  // ----------------------------------------------------------
+
+  win.on("close", (event) => {
+    if (!app.isQuitting) {
+      event.preventDefault();
+      win.hide();
+    }
+  });
+
+  // Dev tools
+  // win.webContents.openDevTools();
+
+  return win;
+}
+
+// ============================================================
+// Create Tray
+// ============================================================
+
+function createTray() {
+  const iconPath = path.join(__dirname, "../assets/icon_tray.png");
+
+  const icon = nativeImage.createFromPath(iconPath);
+
+  tray = new Tray(icon);
+
+  tray.setToolTip("Pasteora");
+
+  updateTrayMenu();
+
+  return tray;
+}
+
+// ============================================================
+// IPC - Clips
+// ============================================================
+
 ipcMain.handle("clips:get", () => {
   return getClips();
 });
 
-ipcMain.handle("clips:add", (_, content, type) => {
-  return addClip(content, type);
+ipcMain.handle("clips:add", (_, content, type = "text") => {
+  const clip = addClip(content, type);
+
+  updateTrayMenu();
+
+  return clip;
 });
 
 ipcMain.handle("clips:delete", (_, id) => {
-  return deleteClip(id);
+  const result = deleteClip(id);
+
+  updateTrayMenu();
+
+  return result;
 });
 
 ipcMain.handle("clips:toggle-pin", (_, id) => {
-  return togglePin(id);
+  const result = togglePin(id);
+
+  updateTrayMenu();
+
+  return result;
 });
 
 ipcMain.handle("clips:clear", () => {
-  return clearClips();
+  const result = clearClips();
+
+  updateTrayMenu();
+
+  return result;
 });
 
 ipcMain.handle("clips:type-count", () => {
   return getClipCountByType();
 });
 
-ipcMain.handle("clips:increase-copy-count", () => {
-  return incrementCopyCount();
+ipcMain.handle("clips:increase-copy-count", (_, id) => {
+  const result = incrementCopyCount(id);
+
+  updateTrayMenu();
+
+  return result;
 });
 
-ipcMain.handle("clips:add-folder", (_, name, description) => {
-  return addFolder(name, description);
+// ============================================================
+// IPC - Folders
+// ============================================================
+
+ipcMain.handle("clips:add-folder", (_, name, description = null) => {
+  const folder = addFolder(name, description);
+
+  updateTrayMenu();
+
+  return folder;
 });
 
 ipcMain.handle("clips:get-folder", (_, id) => {
@@ -63,122 +364,88 @@ ipcMain.handle("clips:get-folders", () => {
 });
 
 ipcMain.handle("clips:rename-folder", (_, id, newName) => {
-  return renameFolder(id, newName);
+  const folder = renameFolder(id, newName);
+
+  updateTrayMenu();
+
+  return folder;
 });
 
 ipcMain.handle("clips:delete-folder", (_, id) => {
-  return deleteFolder(id);
+  const result = deleteFolder(id);
+
+  updateTrayMenu();
+
+  return result;
 });
 
-// save a reference to the Tray object globally to avoid garbage collection
-let tray = null;
+// ============================================================
+// IPC - Snippets
+// ============================================================
 
-function createWindow() {
-  const logoPath = path.join(__dirname, "../assets/logo.icns");
-  const logo = nativeImage.createFromPath(logoPath);
+ipcMain.handle("snippets:get-by-folder", (_, folderId) => {
+  return getSnippetsByFolder(folderId);
+});
 
-  const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-    icon: logo,
-  });
+ipcMain.handle("snippets:increase-copy-count", (_, id) => {
+  const result = incrementSnippetCopyCount(id);
 
-  if (!app.isPackaged) {
-    win.loadURL("http://127.0.0.1:5173");
-  } else {
-    win.loadFile(path.join(__dirname, "../dist/index.html"));
-  }
+  updateTrayMenu();
 
-  mainWindow = win;
+  return result;
+});
 
-  // Dev tools (inspect element)
-  //mainWindow.webContents.openDevTools();
-
-  return win;
-}
+// ============================================================
+// App Ready
+// ============================================================
 
 app.whenReady().then(() => {
   const win = createWindow();
 
+  createTray();
+
+  // Start clipboard watcher
   startClipboardWatcher(win);
 
-  const iconPath = path.join(__dirname, "../assets/icon_tray.png");
-  const icon = nativeImage.createFromPath(iconPath);
+  // ----------------------------------------------------------
+  // Refresh tray periodically
+  //
+  // Clipboard history can change in the background and
+  // snippets/folders can change from the React UI.
+  // ----------------------------------------------------------
 
-  tray = new Tray(icon);
-  tray.setToolTip("Pasteora");
+  trayRefreshInterval = setInterval(() => {
+    updateTrayMenu();
+  }, 2000);
 
-  const folders = getFolders();
-
-  const folderItems = folders.map((folder) => ({
-    label: folder.name,
-    click: () => {
-      const wins = BrowserWindow.getAllWindows();
-
-      if (wins.length === 0) {
-        createWindow();
-      }
-
-      const mainWin = BrowserWindow.getAllWindows()[0];
-
-      mainWin.show();
-      mainWin.focus();
-
-      // Tell React which folder should be opened
-      mainWin.webContents.send("folders:open", folder.id);
-    },
-  }));
-
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: "Open Pasteora",
-      click: () => {
-        const wins = BrowserWindow.getAllWindows();
-
-        if (wins.length === 0) {
-          createWindow();
-        } else {
-          wins[0].show();
-          wins[0].focus();
-        }
-      },
-    },
-
-    { type: "separator" },
-
-    ...(folderItems.length
-      ? [
-          {
-            label: "My Snippets",
-            submenu: folderItems,
-          },
-        ]
-      : [
-          {
-            label: "My Snippets",
-            enabled: false,
-          },
-        ]),
-
-    { type: "separator" },
-
-    {
-      label: "Quit Pasteora",
-      role: "quit",
-    },
-  ]);
-
-  tray.setContextMenu(contextMenu);
+  // macOS
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    } else {
+      showMainWindow();
+    }
+  });
 });
 
-app.on("will-quit", () => {
+// ============================================================
+// Before Quit
+// ============================================================
+
+app.on("before-quit", () => {
+  app.isQuitting = true;
+
   stopClipboardWatcher();
+
+  if (trayRefreshInterval) {
+    clearInterval(trayRefreshInterval);
+    trayRefreshInterval = null;
+  }
 });
+
+// ============================================================
+// Window Handling
+// ============================================================
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {

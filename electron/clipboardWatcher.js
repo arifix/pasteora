@@ -4,31 +4,28 @@ const { addClip } = require("./database");
 let lastClipboard = "";
 let interval = null;
 
+// Detect Clipboard Content Type
 const detectType = (text) => {
   const value = text.trim();
 
-  if (!value) return "text";
+  if (!value) {
+    return "text";
+  }
 
   // URL
-  if (/^(https?:\/\/|ftp:\/\/|www\.)/i.test(value)) return "url";
+  if (/^(https?:\/\/|ftp:\/\/|www\.)/i.test(value)) {
+    return "url";
+  }
 
   // Email
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return "email";
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return "email";
+  }
 
-  // Hex color
-  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value))
+  // Color
+  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) {
     return "color";
-
-  // RGB / RGBA
-  if (
-    /^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*(0|1|0?\.\d+))?\s*\)$/i.test(
-      value,
-    )
-  )
-    return "color";
-
-  // HSL / HSLA
-  if (/^hsla?\(/i.test(value)) return "color";
+  }
 
   // JSON
   try {
@@ -43,8 +40,9 @@ const detectType = (text) => {
   if (
     /^<\?xml\b/i.test(value) ||
     /^<[a-z][\s\S]*>[\s\S]*<\/[a-z][^>]*>$/i.test(value)
-  )
+  ) {
     return "xml";
+  }
 
   // HTML
   if (
@@ -52,8 +50,9 @@ const detectType = (text) => {
     /<(html|head|body|div|span|p|section|article|header|footer|main|form|input|button|table|script|style)\b/i.test(
       value,
     )
-  )
+  ) {
     return "html";
+  }
 
   // Markdown
   if (
@@ -62,143 +61,129 @@ const detectType = (text) => {
     /^\s*\d+\.\s+/m.test(value) ||
     /\[.+\]\(.+\)/.test(value) ||
     /```[\s\S]*```/.test(value)
-  )
+  ) {
     return "markdown";
+  }
 
   // SQL
   if (
-    /\b(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE)\b/i.test(
+    /\b(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+DATABASE|CREATE\s+INDEX)\b/i.test(
       value,
     )
-  )
+  ) {
     return "sql";
+  }
 
   // YAML
-  if (/^(---\s*)?\n?(?:[A-Za-z_][\w-]*:\s+.+\n?)+$/m.test(value)) return "yaml";
+  if (/^(---\s*)?\n?(?:[A-Za-z_][\w-]*:\s*.+\n?)+$/m.test(value)) {
+    return "yaml";
+  }
 
   // CSV
-  const lines = value.split("\n");
+  const lines = value.split(/\r?\n/);
 
-  if (lines.length >= 2 && lines.every((line) => line.split(",").length >= 2))
+  if (lines.length >= 2 && lines.every((line) => line.split(",").length >= 2)) {
     return "csv";
+  }
 
-  // JavaScript / TypeScript
+  // Code
   if (
     /\b(const|let|var|function|class|import|export|interface|type)\b/.test(
       value,
     ) ||
-    /\b(async|await)\b/.test(value) ||
-    /=>/.test(value)
-  )
-    return "code";
-
-  // PHP
-  if (/<\?php\b/i.test(value) || /\$\w+\s*=/.test(value)) return "code";
-
-  // Python
-  if (
-    /\b(def|class|import|from|print)\b/.test(value) &&
-    /(^|\n)\s*(def|class|import|from)\b/.test(value)
-  )
-    return "code";
-
-  // Java / C / C++ / C#
-  if (
+    /\b(async|await|return|require)\b/.test(value) ||
+    /=>/.test(value) ||
+    /[{};]\s*$/.test(value) ||
+    /^#!\/bin\/(bash|sh)/.test(value) ||
+    /^(sudo|npm|npx|yarn|pnpm|git|cd|mkdir|rm|cp|mv|curl|wget)\s+/m.test(
+      value,
+    ) ||
+    /<\?php\b/i.test(value) ||
+    /\$\w+\s*=/.test(value) ||
+    /\b(def|elif|lambda|from)\b/.test(value) ||
     /\b(public|private|protected|static|void|int|float|double|boolean)\b/.test(
       value,
-    ) &&
-    /[{};]/.test(value)
-  )
+    )
+  ) {
     return "code";
+  }
 
-  // Bash / Shell
-  if (
-    /^#!\/bin\/(bash|sh)/.test(value) ||
-    /^(sudo|npm|npx|yarn|pnpm|git|cd|mkdir|rm|cp|mv|curl|wget)\s+/m.test(value)
-  )
-    return "code";
-
-  // Regex
-  if (/^\/(?:\\.|[^\/\n])+\/[gimsuy]*$/.test(value)) return "regex";
-
-  // Phone number
-  if (/^\+?[0-9][0-9\s().-]{7,20}$/.test(value)) return "phone";
-
-  // UUID
-  if (
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      value,
-    )
-  )
-    return "uuid";
-
-  // IPv4
-  if (
-    /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(
-      value,
-    )
-  )
-    return "ip";
-
-  // Base64
-  if (
-    value.length >= 20 &&
-    value.length % 4 === 0 &&
-    /^[A-Za-z0-9+/]+={0,2}$/.test(value)
-  )
-    return "base64";
-
-  // Number
-  if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(value)) return "number";
-
-  // Date
-  if (
-    /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(
-      value,
-    )
-  )
-    return "date";
-
-  // Multiline text
-  if (value.includes("\n")) return "text";
-
-  // Default
+  // Text
   return "text";
 };
 
+// Clipboard Check
 function checkClipboard(mainWindow) {
   try {
     const text = clipboard.readText();
 
-    if (!text || !text.trim()) return;
-    if (text === lastClipboard) return;
+    // Empty clipboard
+    if (!text || !text.trim()) {
+      return;
+    }
+
+    // Same clipboard content
+    if (text === lastClipboard) {
+      return;
+    }
 
     lastClipboard = text;
 
     const type = detectType(text);
+
     const result = addClip(text, type);
+
+    if (!result) {
+      return;
+    }
 
     console.log("Clipboard result:", result);
 
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
 
-    if (result.isNew) {
+    /*
+     * addClip() returns the complete
+     * database record.
+     *
+     * We determine whether it was
+     * newly inserted by checking
+     * copy_count.
+     *
+     * New clip:
+     * copy_count === 1
+     *
+     * Existing clip:
+     * copy_count > 1
+     */
+
+    if (result.copy_count === 1) {
       mainWindow.webContents.send("clipboard:new", result);
     } else {
       mainWindow.webContents.send("clipboard:updated", result);
     }
+
+    // Also emit a generic event
+    // if your React app uses it.
+    mainWindow.webContents.send("clips:changed", result);
   } catch (error) {
     console.error("Clipboard watcher error:", error);
   }
 }
 
+// Start Clipboard Watcher
 function startClipboardWatcher(mainWindow) {
-  if (interval) return;
+  if (interval) {
+    return;
+  }
 
   try {
     lastClipboard = clipboard.readText();
   } catch (error) {
     console.error("Failed to read initial clipboard:", error);
+
+    lastClipboard = "";
   }
 
   interval = setInterval(() => {
@@ -208,14 +193,21 @@ function startClipboardWatcher(mainWindow) {
   console.log("Pasteora clipboard watcher started");
 }
 
+// Stop Clipboard Watcher
 function stopClipboardWatcher() {
-  if (interval) {
-    clearInterval(interval);
-    interval = null;
+  if (!interval) {
+    return;
   }
+
+  clearInterval(interval);
+
+  interval = null;
+
+  console.log("Pasteora clipboard watcher stopped");
 }
 
 module.exports = {
   startClipboardWatcher,
   stopClipboardWatcher,
+  detectType,
 };

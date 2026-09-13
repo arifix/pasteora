@@ -3,8 +3,8 @@ import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import Sidebar from "../components/Sidebar";
 import SearchBar from "../components/parts/SearchBar";
 import NoResult from "../components/parts/NoResult";
-import ClipboardCard from "../components/ClipboardCard";
-import ClipboardDetails from "../components/ClipboardDetails";
+import ClipboardCard from "../components/parts/ClipboardCard";
+import ClipboardDetails from "../components/parts/ClipboardDetails";
 
 const History = () => {
   const [filter, setFilter] = useState("all");

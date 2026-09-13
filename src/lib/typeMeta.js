@@ -7,19 +7,13 @@ import {
   Palette,
   FileCode2,
   FileSpreadsheet,
-  Phone,
-  Fingerprint,
-  Globe,
-  Binary,
-  Calculator,
-  CalendarDays,
   Database,
-  Regex,
   List,
   Pin,
   LayoutGrid,
 } from "lucide-react";
 
+// Clipboard Type Metadata
 export const TYPE_META = {
   text: {
     label: "Text",
@@ -105,55 +99,59 @@ export const TYPE_META = {
     badge: "bg-green-50 text-green-600 border-green-200",
   },
 
+  // Less common types are still detected by detectType(),
+  // but are not shown as sidebar filters.
   regex: {
     label: "Regex",
-    icon: Regex,
+    icon: Code2,
     accent: "text-fuchsia-600",
     badge: "bg-fuchsia-50 text-fuchsia-600 border-fuchsia-200",
   },
 
   phone: {
     label: "Phone",
-    icon: Phone,
+    icon: Code2,
     accent: "text-teal-600",
     badge: "bg-teal-50 text-teal-600 border-teal-200",
   },
 
   uuid: {
     label: "UUID",
-    icon: Fingerprint,
+    icon: Code2,
     accent: "text-cyan-600",
     badge: "bg-cyan-50 text-cyan-600 border-cyan-200",
   },
 
   ip: {
     label: "IP Address",
-    icon: Globe,
+    icon: Code2,
     accent: "text-lime-600",
     badge: "bg-lime-50 text-lime-600 border-lime-200",
   },
 
   base64: {
     label: "Base64",
-    icon: Binary,
+    icon: Code2,
     accent: "text-purple-600",
     badge: "bg-purple-50 text-purple-600 border-purple-200",
   },
 
   number: {
     label: "Number",
-    icon: Calculator,
+    icon: Code2,
     accent: "text-cyan-600",
     badge: "bg-cyan-50 text-cyan-600 border-cyan-200",
   },
 
   date: {
     label: "Date",
-    icon: CalendarDays,
+    icon: Code2,
     accent: "text-yellow-600",
     badge: "bg-yellow-50 text-yellow-600 border-yellow-200",
   },
 };
+
+// Sidebar Filter Metadata
 
 export const FILTER_META = {
   all: {
@@ -195,8 +193,39 @@ export const FILTER_META = {
     label: "Colors",
     icon: Palette,
   },
+
+  xml: {
+    label: "XML",
+    icon: FileCode2,
+  },
+
+  html: {
+    label: "HTML",
+    icon: FileCode2,
+  },
+
+  markdown: {
+    label: "Markdown",
+    icon: FileText,
+  },
+
+  sql: {
+    label: "SQL",
+    icon: Database,
+  },
+
+  yaml: {
+    label: "YAML",
+    icon: List,
+  },
+
+  csv: {
+    label: "CSV",
+    icon: FileSpreadsheet,
+  },
 };
 
+// Sidebar Filter Order
 export const FILTER_ORDER = [
   "all",
   "pinned",
@@ -206,4 +235,10 @@ export const FILTER_ORDER = [
   "json",
   "email",
   "color",
+  "xml",
+  "html",
+  "markdown",
+  "sql",
+  "yaml",
+  "csv",
 ];

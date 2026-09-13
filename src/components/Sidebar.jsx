@@ -1,30 +1,7 @@
 import { useContext, useState } from "react";
 import { appContext } from "../contexts/appContext";
-import { Settings, User, LayoutDashboard, Folder } from "lucide-react";
 import icon from "../../assets/icon.png";
-
-const menuItems = [
-  {
-    id: "history",
-    label: "History",
-    icon: LayoutDashboard,
-  },
-  {
-    id: "snippets",
-    label: "Snippets",
-    icon: Folder,
-  },
-  {
-    id: "account",
-    label: "Account",
-    icon: User,
-  },
-  {
-    id: "preferences",
-    label: "Preferences",
-    icon: Settings,
-  },
-];
+import { menuItems } from "../utils/const";
 
 const Sidebar = () => {
   const { currentPage, setCurrentPage } = useContext(appContext);
