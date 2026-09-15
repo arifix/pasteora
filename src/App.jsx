@@ -4,6 +4,7 @@ import Snippets from "./pages/Snippets";
 import Preferences from "./pages/Preferences";
 import Account from "./pages/Account";
 import { appContext } from "./contexts/appContext";
+import { Toaster } from "react-hot-toast";
 
 const App = () => {
   const [currentPage, setCurrentPage] = useState("history");
@@ -21,6 +22,7 @@ const App = () => {
       {currentPage == "snippets" && <Snippets />}
       {currentPage == "account" && <Account />}
       {currentPage == "preferences" && <Preferences />}
+      <Toaster position="top-right" reverseOrder={false} />
     </appContext.Provider>
   );
 };

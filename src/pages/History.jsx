@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { motion, AnimatePresence } from "motion/react";
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import Sidebar from "../components/Sidebar";
 import SearchBar from "../components/parts/SearchBar";
@@ -163,18 +164,32 @@ const History = () => {
               ) : (
                 <div className="flex-1 overflow-y-auto p-5">
                   <div className="mx-auto max-w-3xl space-y-2.5">
-                    {filtered.map((item) => (
-                      <ClipboardCard
-                        key={item.id}
-                        item={item}
-                        active={item.id === selectedClipId}
-                        onSelect={() =>
-                          setSelectedClipId((prev) =>
-                            prev === item.id ? null : item.id,
-                          )
-                        }
-                      />
-                    ))}
+                    <motion.div
+                      initial={{
+                        opacity: 0,
+                        y: -20,
+                      }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                      }}
+                      transition={{
+                        duration: 0.2,
+                      }}
+                    >
+                      {filtered.map((item) => (
+                        <ClipboardCard
+                          key={item.id}
+                          item={item}
+                          active={item.id === selectedClipId}
+                          onSelect={() =>
+                            setSelectedClipId((prev) =>
+                              prev === item.id ? null : item.id,
+                            )
+                          }
+                        />
+                      ))}
+                    </motion.div>
                   </div>
                 </div>
               )}
@@ -184,10 +199,38 @@ const History = () => {
       </main>
 
       {clipboardSelected && (
-        <ClipboardDetails
-          item={clipboardSelected}
-          onClose={() => setSelectedClipId(null)}
-        />
+        <AnimatePresence>
+          {clipboardSelected && (
+            <motion.aside
+              initial={{
+                x: 40,
+                opacity: 0,
+              }}
+              animate={{
+                x: 0,
+                opacity: 1,
+              }}
+              exit={{
+                x: 40,
+                opacity: 0,
+              }}
+              transition={{
+                duration: 0.2,
+              }}
+              className="
+        h-full
+        w-[380px]
+        shrink-0
+        overflow-hidden
+      "
+            >
+              <ClipboardDetails
+                item={clipboardSelected}
+                onClose={() => setSelectedClipId(null)}
+              />
+            </motion.aside>
+          )}
+        </AnimatePresence>
       )}
     </div>
   );

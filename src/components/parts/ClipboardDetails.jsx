@@ -14,20 +14,23 @@ import {
 } from "lucide-react";
 import Stat from "../parts/Stat";
 import { lineCount, formatFullDate, formatBytes } from "../../utils/helper";
+import toast from "react-hot-toast";
 
 const ClipboardDetails = ({ item, onClose }) => {
   const [copied, setCopied] = useState(false);
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
 
-  const handleCopy = () => {};
+  const handleCopy = () => {
+    toast.success("Successfully copied!");
+  };
 
   const handlePinToggle = () => {};
 
   const handleDelete = () => {};
 
   return (
-    <aside className="flex w-sm shrink-0 flex-col border-l border-slate-200/80 bg-white/60">
+    <aside className="flex w-sm shrink-0 flex-col border-l border-slate-200/80 bg-white/60 h-full min-h-0">
       <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3">
         <div className="flex items-center gap-3">
           <span
@@ -49,15 +52,15 @@ const ClipboardDetails = ({ item, onClose }) => {
         </button>
       </div>
 
-      <div className="flex-1 overflow-auto p-4">
-        <pre className="rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-sm leading-relaxed">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 pr-4">
+        <pre className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-sm leading-relaxed">
           {item.content.split("\n").map((line, index) => (
             <div key={index} className="flex min-w-0">
               <span className="mr-4 w-4 shrink-0 select-none text-right text-slate-400">
                 {index + 1}
               </span>
 
-              <span className="min-w-0 whitespace-pre-wrap break-words text-slate-700">
+              <span className="min-w-0 whitespace-pre-wrap break-words text-slate-500">
                 {line}
               </span>
             </div>

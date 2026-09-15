@@ -8,7 +8,7 @@ const Sidebar = () => {
 
   return (
     <aside className="flex w-52 shrink-0 flex-col border-r border-slate-200/80 bg-white/60">
-      <div className="px-3 pt-5 pb-4">
+      <div className="p-4">
         <div className="flex items-center">
           <img
             src={icon}
@@ -49,7 +49,7 @@ const Sidebar = () => {
       </nav>
 
       <div className="mt-auto p-3 text-center">
-        <div className="mx-auto h-px w-24 bg-gray-200 mb-3" />
+        <div className="mx-auto h-px w-28 bg-gray-200 mb-3" />
 
         <p className="text-sm text-gray-400 tracking-wide">
           Crafted by{" "}
