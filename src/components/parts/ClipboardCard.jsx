@@ -1,5 +1,6 @@
 import { Copy, Pin, PinOff, Trash2, Check } from "lucide-react";
 import { useState } from "react";
+import toast from "react-hot-toast";
 import { TYPE_META } from "../../lib/typeMeta";
 import { truncate, lineCount, formatRelativeTime } from "../../utils/helper";
 
@@ -11,16 +12,22 @@ const ClipboardCard = ({ item, active, onSelect }) => {
 
   const handleCopy = (e) => {
     e.stopPropagation();
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+    window.pasteora.writeClipboard(item.content).then(() => {
+      window.pasteora.incrementCopyCount(item.id);
+      window.dispatchEvent(new Event("pasteora:clips-changed"));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    }).catch(() => toast.error("Could not copy item"));
   };
 
   const handlePin = (e) => {
     e.stopPropagation();
+    window.pasteora.togglePin(item.id).then(() => window.dispatchEvent(new Event("pasteora:clips-changed")));
   };
 
   const handleDelete = (e) => {
     e.stopPropagation();
+    window.pasteora.deleteClip(item.id).then(() => window.dispatchEvent(new Event("pasteora:clips-changed")));
   };
 
   return (
@@ -63,9 +70,9 @@ const ClipboardCard = ({ item, active, onSelect }) => {
       <div className="mt-1 flex items-center justify-between">
         <span className="text-xs tabular-nums text-slate-400">
           {lines} {lines === 1 ? "line" : "lines"}
-          {item.copiedCount > 0 && (
+          {item.copy_count > 0 && (
             <span className="ml-2 text-slate-300">
-              · copied {item.copiedCount}×
+              · copied {item.copy_count}×
             </span>
           )}
         </span>

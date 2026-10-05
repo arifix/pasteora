@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 
-const FolderModal = ({ onCancel }) => {
+const FolderModal = ({ onCancel, onCreate }) => {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 backdrop-blur-[2px]">
       <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
@@ -34,7 +37,8 @@ const FolderModal = ({ onCancel }) => {
 
           <input
             autoFocus
-            value=""
+            value={name}
+            onChange={(event) => setName(event.target.value)}
             placeholder="e.g. React Hooks"
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
           />
@@ -46,7 +50,8 @@ const FolderModal = ({ onCancel }) => {
           </label>
 
           <textarea
-            value=""
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
             placeholder="e.g. React Hooks"
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
           />
@@ -64,6 +69,7 @@ const FolderModal = ({ onCancel }) => {
           <button
             type="button"
             disabled={!name.trim()}
+            onClick={() => onCreate(name.trim(), description.trim())}
             className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
             Create folder

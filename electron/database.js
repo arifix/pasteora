@@ -38,7 +38,7 @@ db.exec(`
     deleted_at TEXT
   );
 
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_clips_content_hash ON clips(content_hash);
+  CREATE INDEX IF NOT EXISTS idx_clips_content_hash ON clips(content_hash);
   CREATE INDEX IF NOT EXISTS idx_clips_created_at ON clips(created_at);
   CREATE INDEX IF NOT EXISTS idx_clips_updated_at ON clips(updated_at);
   CREATE INDEX IF NOT EXISTS idx_clips_last_copied_at ON clips(last_copied_at);
@@ -91,8 +91,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_snippets_items_sort_order ON snippets_items(folder_id, sort_order);
 `);
 
+// Older releases used a unique content hash, which prevented disabling duplicate grouping.
+db.exec("DROP INDEX IF EXISTS idx_clips_content_hash; CREATE INDEX idx_clips_content_hash ON clips(content_hash);");
+
 // CLIPS
-function addClip(content, type = "text") {
+function addClip(content, type = "text", ignoreDuplicates = true) {
   if (!content || !content.trim()) {
     return null;
   }
@@ -101,7 +104,7 @@ function addClip(content, type = "text") {
   const contentHash = generateContentHash(cleanContent);
   const now = new Date().toISOString();
 
-  const existing = db
+  const existing = ignoreDuplicates && db
     .prepare(
       `
       SELECT *
@@ -242,6 +245,26 @@ function clearClips() {
     `,
     )
     .run(now, now);
+}
+
+function enforceClipLimit(limit) {
+  const max = Math.max(1, Number(limit) || 500);
+  const excess = db.prepare("SELECT COUNT(*) AS count FROM clips WHERE deleted_at IS NULL").get().count - max;
+  if (excess <= 0) return 0;
+  const now = new Date().toISOString();
+  return db.prepare(`UPDATE clips SET deleted_at = ?, updated_at = ? WHERE id IN (
+    SELECT id FROM clips WHERE deleted_at IS NULL AND is_pinned = 0 ORDER BY created_at ASC, rowid ASC LIMIT ?
+  )`).run(now, now, excess).changes;
+}
+
+function enforceSnippetLimit(limit) {
+  const max = Math.max(1, Number(limit) || 2500);
+  const excess = db.prepare("SELECT COUNT(*) AS count FROM snippets_items WHERE deleted_at IS NULL").get().count - max;
+  if (excess <= 0) return 0;
+  const now = new Date().toISOString();
+  return db.prepare(`UPDATE snippets_items SET deleted_at = ?, updated_at = ? WHERE id IN (
+    SELECT id FROM snippets_items WHERE deleted_at IS NULL ORDER BY created_at ASC, rowid ASC LIMIT ?
+  )`).run(now, now, excess).changes;
 }
 
 function togglePin(id) {
@@ -549,7 +572,7 @@ function deleteFolder(id) {
 }
 
 // SNIPPETS
-function addSnippet(folderId, title, content, type = "text") {
+function addSnippet(folderId, title, content, type = "text", maxSnippets = 2500) {
   if (!folderId) {
     return null;
   }
@@ -594,6 +617,8 @@ function addSnippet(folderId, title, content, type = "text") {
     )
   `,
   ).run(id, folderId, cleanTitle, cleanContent, contentHash, type, now, now);
+
+  enforceSnippetLimit(maxSnippets);
 
   return getSnippet(id);
 }
@@ -832,7 +857,7 @@ function updateSnippetOrder(id, sortOrder) {
 }
 
 // Save clipboard item as snippet
-function saveClipAsSnippet(clipId, folderId, title = null) {
+function saveClipAsSnippet(clipId, folderId, title = null, maxSnippets = 2500) {
   const clip = getClip(clipId);
 
   if (!clip) {
@@ -844,7 +869,7 @@ function saveClipAsSnippet(clipId, folderId, title = null) {
     clip.content.split("\n")[0].slice(0, 80) ||
     "Untitled snippet";
 
-  return addSnippet(folderId, snippetTitle, clip.content, clip.type);
+  return addSnippet(folderId, snippetTitle, clip.content, clip.type, maxSnippets);
 }
 
 module.exports = {
@@ -856,6 +881,8 @@ module.exports = {
   deleteClip,
   deleteAllClips,
   clearClips,
+  enforceClipLimit,
+  enforceSnippetLimit,
   togglePin,
   incrementCopyCount,
   incrementViewCount,

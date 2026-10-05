@@ -6,6 +6,7 @@ import SearchBar from "../components/parts/SearchBar";
 import NoResult from "../components/parts/NoResult";
 import ClipboardCard from "../components/parts/ClipboardCard";
 import ClipboardDetails from "../components/parts/ClipboardDetails";
+import toast from "react-hot-toast";
 
 const History = () => {
   const [filter, setFilter] = useState("all");
@@ -46,6 +47,19 @@ const History = () => {
   useEffect(() => {
     getAllClip();
     getClipsCount();
+    const refresh = () => { getAllClip(); getClipsCount(); };
+    const off = window.pasteora.onClipsChanged(refresh);
+    window.addEventListener("pasteora:clips-changed", refresh);
+    const timer = setInterval(refresh, 1500);
+    let uiSettings = {};
+    try { uiSettings = JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}"); } catch { /* Ignore invalid local preferences. */ }
+    const offNew = window.pasteora.onClipboardNew((clip) => {
+      try { if (JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}").notifications !== false) toast("Clipboard item saved"); }
+      catch { toast("Clipboard item saved"); }
+      void clip;
+    });
+    void uiSettings;
+    return () => { off?.(); offNew?.(); window.removeEventListener("pasteora:clips-changed", refresh); clearInterval(timer); };
   }, []);
 
   const filtered = useMemo(() => {
@@ -182,11 +196,17 @@ const History = () => {
                           key={item.id}
                           item={item}
                           active={item.id === selectedClipId}
-                          onSelect={() =>
-                            setSelectedClipId((prev) =>
-                              prev === item.id ? null : item.id,
-                            )
-                          }
+                          onSelect={async () => {
+                            setSelectedClipId((prev) => prev === item.id ? null : item.id);
+                            try {
+                              const prefs = JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}");
+                              if (prefs.copyOnClick) {
+                                await window.pasteora.writeClipboard(item.content);
+                                await window.pasteora.incrementCopyCount(item.id);
+                                window.dispatchEvent(new Event("pasteora:clips-changed"));
+                              }
+                            } catch (error) { console.error("Could not copy clipboard item:", error); }
+                          }}
                         />
                       ))}
                     </motion.div>

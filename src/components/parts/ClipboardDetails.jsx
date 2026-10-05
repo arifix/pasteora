@@ -21,13 +21,25 @@ const ClipboardDetails = ({ item, onClose }) => {
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
 
-  const handleCopy = () => {
-    toast.success("Successfully copied!");
+  const handleCopy = async () => {
+    await window.pasteora.writeClipboard(item.content);
+    await window.pasteora.incrementCopyCount(item.id);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1400);
+    window.dispatchEvent(new Event("pasteora:clips-changed"));
+    toast.success("Copied to clipboard");
   };
 
-  const handlePinToggle = () => {};
+  const handlePinToggle = async () => {
+    await window.pasteora.togglePin(item.id);
+    window.dispatchEvent(new Event("pasteora:clips-changed"));
+  };
 
-  const handleDelete = () => {};
+  const handleDelete = async () => {
+    await window.pasteora.deleteClip(item.id);
+    window.dispatchEvent(new Event("pasteora:clips-changed"));
+    onClose();
+  };
 
   return (
     <aside className="flex w-sm shrink-0 flex-col border-l border-slate-200/80 bg-white/60 h-full min-h-0">

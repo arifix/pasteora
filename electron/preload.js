@@ -1,8 +1,16 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("pasteora", {
+  getSettings: () => ipcRenderer.invoke("app:settings:get"),
+  setSetting: (key, value) => ipcRenderer.invoke("app:settings:set", key, value),
+  onNavigate: (callback) => {
+    const listener = (_, page) => callback(page);
+    ipcRenderer.on("app:navigate", listener);
+    return () => ipcRenderer.removeListener("app:navigate", listener);
+  },
   // CLIPS
   getClips: () => ipcRenderer.invoke("clips:get"),
+  writeClipboard: (text) => ipcRenderer.invoke("clipboard:write", text),
 
   getClip: (id) => ipcRenderer.invoke("clips:get-one", id),
 

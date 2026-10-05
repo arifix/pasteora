@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "build": "vite build",
+    "package:mac": "npm run build && npx --yes electron-builder --mac dmg",
     "start": "electron ."
   },
   "devDependencies": {
@@ -24,5 +25,18 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-hot-toast": "^2.6.0"
+  },
+  "build": {
+    "appId": "net.arif-khan.pasteora",
+    "productName": "Pasteora",
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "electron/**/*", "assets/**/*", "package.json"],
+    "mac": {
+      "target": ["dmg"],
+      "icon": "assets/icon_big.png",
+      "category": "public.app-category.utilities"
+    },
+    "dmg": { "contents": [{ "x": 130, "y": 220 }, { "x": 410, "y": 220, "type": "link", "path": "/Applications" }] },
+    "asarUnpack": ["**/*.node"]
   }
 }

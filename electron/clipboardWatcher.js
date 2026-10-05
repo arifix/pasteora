@@ -3,6 +3,8 @@ const { addClip } = require("./database");
 
 let lastClipboard = "";
 let interval = null;
+let ignoreDuplicates = true;
+let maxHistory = 500;
 
 // Detect Clipboard Content Type
 const detectType = (text) => {
@@ -139,7 +141,8 @@ function checkClipboard(mainWindow) {
 
     const type = detectType(text);
 
-    const result = addClip(text, type);
+    const result = addClip(text, type, ignoreDuplicates);
+    try { require("./database").enforceClipLimit(maxHistory); } catch (error) { console.error("Could not enforce clipboard history limit:", error); }
 
     if (!result) {
       return;
@@ -214,8 +217,15 @@ function stopClipboardWatcher() {
   console.log("Pasteora clipboard watcher stopped");
 }
 
+function setIgnoreDuplicates(value) { ignoreDuplicates = Boolean(value); }
+function setMaxHistory(value) { maxHistory = Math.max(100, Number(value) || 500); }
+function setClipboardSnapshot(value) { lastClipboard = String(value ?? ""); }
+
 module.exports = {
   startClipboardWatcher,
   stopClipboardWatcher,
   detectType,
+  setIgnoreDuplicates,
+  setMaxHistory,
+  setClipboardSnapshot,
 };

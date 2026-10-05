@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import History from "./pages/History";
 import Snippets from "./pages/Snippets";
 import Preferences from "./pages/Preferences";
@@ -8,6 +8,10 @@ import { Toaster } from "react-hot-toast";
 
 const App = () => {
   const [currentPage, setCurrentPage] = useState("history");
+
+  useEffect(() => window.pasteora?.onNavigate((page) => {
+    if (["history", "snippets", "account", "preferences"].includes(page)) setCurrentPage(page);
+  }), []);
 
   const appValues = useMemo(() => {
     return {
