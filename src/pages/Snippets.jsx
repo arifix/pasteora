@@ -22,6 +22,8 @@ const Snippets = () => {
   const [selectedFolder, setSelectedFolder] = useState("all");
   const [query, setQuery] = useState("");
   const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [editingFolder, setEditingFolder] = useState(null);
+  const [deletingFolder, setDeletingFolder] = useState(null);
   const [snippetModalOpen, setSnippetModalOpen] = useState(false);
   const [editingSnippet, setEditingSnippet] = useState(null);
   const [deletingSnippet, setDeletingSnippet] = useState(null);
@@ -62,6 +64,42 @@ const Snippets = () => {
       toast.error("Could not create folder. It may already exist.");
       console.error(error);
     }
+  };
+
+  const handleSaveFolder = async (name, description) => {
+    if (!editingFolder) return handleAddFolder(name, description);
+    try {
+      const renamed = await window.pasteora.renameFolder(
+        editingFolder.id,
+        name,
+      );
+      if (!renamed) throw new Error("Folder name is already in use");
+      await window.pasteora.updateFolderDescription(
+        editingFolder.id,
+        description,
+      );
+      await loadFolders();
+      setFolderModalOpen(false);
+      setEditingFolder(null);
+      toast.success("Folder updated");
+    } catch (error) {
+      toast.error("Could not update folder. The name may already be in use.");
+      console.error(error);
+    }
+  };
+
+  const deleteFolder = async () => {
+    if (!deletingFolder) return;
+    try {
+      await window.pasteora.deleteFolder(deletingFolder.id);
+      if (selectedFolder === deletingFolder.id) setSelectedFolder("all");
+      await loadFolders();
+      toast.success("Folder deleted");
+    } catch (error) {
+      toast.error("Could not delete folder");
+      console.error(error);
+    }
+    setDeletingFolder(null);
   };
 
   const openCreate = () => {
@@ -159,7 +197,10 @@ const Snippets = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setFolderModalOpen(true)}
+                onClick={() => {
+                  setEditingFolder(null);
+                  setFolderModalOpen(true);
+                }}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 <FolderPlus className="h-4 w-4" />
@@ -184,7 +225,10 @@ const Snippets = () => {
               </span>
               <button
                 type="button"
-                onClick={() => setFolderModalOpen(true)}
+                onClick={() => {
+                  setEditingFolder(null);
+                  setFolderModalOpen(true);
+                }}
                 title="New folder"
                 className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
@@ -215,6 +259,11 @@ const Snippets = () => {
                   }
                   active={selectedFolder === folder.id}
                   onClick={() => setSelectedFolder(folder.id)}
+                  onEdit={() => {
+                    setEditingFolder(folder);
+                    setFolderModalOpen(true);
+                  }}
+                  onDelete={() => setDeletingFolder(folder)}
                 />
               ))}
             </ul>
@@ -352,8 +401,12 @@ const Snippets = () => {
 
       {folderModalOpen && (
         <FolderModal
-          onCancel={() => setFolderModalOpen(false)}
-          onCreate={handleAddFolder}
+          folder={editingFolder}
+          onCancel={() => {
+            setFolderModalOpen(false);
+            setEditingFolder(null);
+          }}
+          onCreate={handleSaveFolder}
         />
       )}
       {snippetModalOpen && (
@@ -471,6 +524,14 @@ const Snippets = () => {
         confirmLabel="Delete snippet"
         onConfirm={deleteSnippet}
         onCancel={() => setDeletingSnippet(null)}
+      />
+      <ConfirmModal
+        open={Boolean(deletingFolder)}
+        title="Delete this folder?"
+        message={`“${deletingFolder?.name ?? "Folder"}” and all ${deletingFolder?.snippet_count ?? 0} saved snippets inside it will be removed from your library.`}
+        confirmLabel="Delete folder"
+        onConfirm={deleteFolder}
+        onCancel={() => setDeletingFolder(null)}
       />
     </div>
   );

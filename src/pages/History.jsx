@@ -47,19 +47,40 @@ const History = () => {
   useEffect(() => {
     getAllClip();
     getClipsCount();
-    const refresh = () => { getAllClip(); getClipsCount(); };
+    const refresh = () => {
+      getAllClip();
+      getClipsCount();
+    };
     const off = window.pasteora.onClipsChanged(refresh);
     window.addEventListener("pasteora:clips-changed", refresh);
     const timer = setInterval(refresh, 1500);
     let uiSettings = {};
-    try { uiSettings = JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}"); } catch { /* Ignore invalid local preferences. */ }
+    try {
+      uiSettings = JSON.parse(
+        localStorage.getItem("pasteora-ui-settings") || "{}",
+      );
+    } catch {
+      /* Ignore invalid local preferences. */
+    }
     const offNew = window.pasteora.onClipboardNew((clip) => {
-      try { if (JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}").notifications !== false) toast("Clipboard item saved"); }
-      catch { toast("Clipboard item saved"); }
+      try {
+        if (
+          JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}")
+            .notifications !== false
+        )
+          toast("Clipboard item saved");
+      } catch {
+        toast("Clipboard item saved");
+      }
       void clip;
     });
     void uiSettings;
-    return () => { off?.(); offNew?.(); window.removeEventListener("pasteora:clips-changed", refresh); clearInterval(timer); };
+    return () => {
+      off?.();
+      offNew?.();
+      window.removeEventListener("pasteora:clips-changed", refresh);
+      clearInterval(timer);
+    };
   }, []);
 
   const filtered = useMemo(() => {
@@ -197,15 +218,31 @@ const History = () => {
                           item={item}
                           active={item.id === selectedClipId}
                           onSelect={async () => {
-                            setSelectedClipId((prev) => prev === item.id ? null : item.id);
+                            setSelectedClipId((prev) =>
+                              prev === item.id ? null : item.id,
+                            );
                             try {
-                              const prefs = JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}");
+                              const prefs = JSON.parse(
+                                localStorage.getItem("pasteora-ui-settings") ||
+                                  "{}",
+                              );
                               if (prefs.copyOnClick) {
-                                await window.pasteora.writeClipboard(item.content);
-                                await window.pasteora.incrementCopyCount(item.id);
-                                window.dispatchEvent(new Event("pasteora:clips-changed"));
+                                await window.pasteora.writeClipboard(
+                                  item.content,
+                                );
+                                await window.pasteora.incrementCopyCount(
+                                  item.id,
+                                );
+                                window.dispatchEvent(
+                                  new Event("pasteora:clips-changed"),
+                                );
                               }
-                            } catch (error) { console.error("Could not copy clipboard item:", error); }
+                            } catch (error) {
+                              console.error(
+                                "Could not copy clipboard item:",
+                                error,
+                              );
+                            }
                           }}
                         />
                       ))}

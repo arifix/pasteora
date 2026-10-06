@@ -9,9 +9,14 @@ import { Toaster } from "react-hot-toast";
 const App = () => {
   const [currentPage, setCurrentPage] = useState("history");
 
-  useEffect(() => window.pasteora?.onNavigate((page) => {
-    if (["history", "snippets", "account", "preferences"].includes(page)) setCurrentPage(page);
-  }), []);
+  useEffect(
+    () =>
+      window.pasteora?.onNavigate((page) => {
+        if (["history", "snippets", "account", "preferences"].includes(page))
+          setCurrentPage(page);
+      }),
+    [],
+  );
 
   const appValues = useMemo(() => {
     return {

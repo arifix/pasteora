@@ -75,17 +75,40 @@ const {
 let mainWindow = null;
 let tray = null;
 let trayRefreshInterval = null;
-const DEFAULT_SETTINGS = { launchAtStartup: false, showTray: true, clipboardMonitoring: true, ignoreDuplicates: true, maxHistory: 500 };
+const DEFAULT_SETTINGS = {
+  launchAtStartup: false,
+  showTray: true,
+  clipboardMonitoring: true,
+  ignoreDuplicates: true,
+  maxHistory: 500,
+};
 let appSettings = { ...DEFAULT_SETTINGS };
 
 function saveSettings() {
-  try { fs.writeFileSync(path.join(app.getPath("userData"), "preferences.json"), JSON.stringify(appSettings, null, 2)); }
-  catch (error) { console.error("Could not save preferences:", error); }
+  try {
+    fs.writeFileSync(
+      path.join(app.getPath("userData"), "preferences.json"),
+      JSON.stringify(appSettings, null, 2),
+    );
+  } catch (error) {
+    console.error("Could not save preferences:", error);
+  }
 }
 
 function loadSettings() {
-  try { appSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "preferences.json"), "utf8")) }; }
-  catch { appSettings = { ...DEFAULT_SETTINGS }; }
+  try {
+    appSettings = {
+      ...DEFAULT_SETTINGS,
+      ...JSON.parse(
+        fs.readFileSync(
+          path.join(app.getPath("userData"), "preferences.json"),
+          "utf8",
+        ),
+      ),
+    };
+  } catch {
+    appSettings = { ...DEFAULT_SETTINGS };
+  }
   setIgnoreDuplicates(appSettings.ignoreDuplicates);
   setMaxHistory(appSettings.maxHistory);
   enforceClipLimit(appSettings.maxHistory);
@@ -93,30 +116,58 @@ function loadSettings() {
 }
 
 function escapePlist(value) {
-  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 function configureLaunchAtStartup(enabled) {
   if (process.platform === "darwin" && app.isPackaged) {
     const label = "net.arif-khan.pasteora";
-    const plistPath = path.join(app.getPath("home"), "Library", "LaunchAgents", `${label}.plist`);
+    const plistPath = path.join(
+      app.getPath("home"),
+      "Library",
+      "LaunchAgents",
+      `${label}.plist`,
+    );
     const domain = `gui/${process.getuid()}`;
     if (enabled) {
       fs.mkdirSync(path.dirname(plistPath), { recursive: true });
       const executable = escapePlist(app.getPath("exe"));
       const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>${label}</string><key>ProgramArguments</key><array><string>${executable}</string><string>--pasteora-startup-hidden</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><false/></dict></plist>`;
       fs.writeFileSync(plistPath, plist, { mode: 0o644 });
-      execFileSync("launchctl", ["enable", `${domain}/${label}`], { stdio: "ignore" });
-      try { execFileSync("launchctl", ["bootstrap", domain, plistPath], { stdio: "ignore" }); }
-      catch (error) {
+      execFileSync("launchctl", ["enable", `${domain}/${label}`], {
+        stdio: "ignore",
+      });
+      try {
+        execFileSync("launchctl", ["bootstrap", domain, plistPath], {
+          stdio: "ignore",
+        });
+      } catch (error) {
         // An already-loaded job is the desired state after an app-launched change.
-        try { execFileSync("launchctl", ["print", `${domain}/${label}`], { stdio: "ignore" }); }
-        catch { throw error; }
+        try {
+          execFileSync("launchctl", ["print", `${domain}/${label}`], {
+            stdio: "ignore",
+          });
+        } catch {
+          throw error;
+        }
       }
       return { status: "enabled", openAtLogin: true };
     }
-    try { execFileSync("launchctl", ["disable", `${domain}/${label}`], { stdio: "ignore" }); } catch { /* Keep the preference off if no job is loaded. */ }
-    try { fs.unlinkSync(plistPath); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    try {
+      execFileSync("launchctl", ["disable", `${domain}/${label}`], {
+        stdio: "ignore",
+      });
+    } catch {
+      /* Keep the preference off if no job is loaded. */
+    }
+    try {
+      fs.unlinkSync(plistPath);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
     return { status: "not-registered", openAtLogin: false };
   }
   app.setLoginItemSettings({ openAtLogin: enabled });
@@ -125,12 +176,23 @@ function configureLaunchAtStartup(enabled) {
 
 function getLaunchAtStartupStatus() {
   if (process.platform === "darwin" && app.isPackaged) {
-    const plistPath = path.join(app.getPath("home"), "Library", "LaunchAgents", "net.arif-khan.pasteora.plist");
+    const plistPath = path.join(
+      app.getPath("home"),
+      "Library",
+      "LaunchAgents",
+      "net.arif-khan.pasteora.plist",
+    );
     const enabled = fs.existsSync(plistPath);
-    return { status: enabled ? "enabled" : "not-registered", openAtLogin: enabled };
+    return {
+      status: enabled ? "enabled" : "not-registered",
+      openAtLogin: enabled,
+    };
   }
-  try { return app.getLoginItemSettings(); }
-  catch { return { status: "not-registered", openAtLogin: false }; }
+  try {
+    return app.getLoginItemSettings();
+  } catch {
+    return { status: "not-registered", openAtLogin: false };
+  }
 }
 
 // ============================================================
@@ -185,7 +247,8 @@ function copyToClipboard(content) {
 function navigateToPage(page) {
   const win = showMainWindow();
   const navigate = () => win.webContents.send("app:navigate", page);
-  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", navigate);
+  if (win.webContents.isLoading())
+    win.webContents.once("did-finish-load", navigate);
   else navigate();
 }
 
@@ -213,13 +276,17 @@ function updateTrayMenu() {
         label: truncateText(clip.content, 50),
         click: () => {
           copyToClipboard(clip.content);
-          try { incrementCopyCount(clip.id); }
-          catch (error) { console.error("Failed to update clip copy count:", error); }
+          try {
+            incrementCopyCount(clip.id);
+          } catch (error) {
+            console.error("Failed to update clip copy count:", error);
+          }
         },
       })),
     });
   }
-  if (!historyItems.length) historyItems.push({ label: "No clipboard history", enabled: false });
+  if (!historyItems.length)
+    historyItems.push({ label: "No clipboard history", enabled: false });
 
   // ----------------------------------------------------------
   // My Snippets
@@ -268,9 +335,17 @@ function updateTrayMenu() {
     ...historyItems,
     { type: "separator" },
     { label: "Snippet", enabled: false },
-    ...(folderItems.length ? folderItems : [{ label: "No folders yet", enabled: false }]),
+    ...(folderItems.length
+      ? folderItems
+      : [{ label: "No folders yet", enabled: false }]),
     { type: "separator" },
-    { label: "Clear History", click: () => { clearClips(); updateTrayMenu(); } },
+    {
+      label: "Clear History",
+      click: () => {
+        clearClips();
+        updateTrayMenu();
+      },
+    },
     { label: "Edit Snippets…", click: () => navigateToPage("snippets") },
     { label: "Preferences…", click: () => navigateToPage("preferences") },
     { type: "separator" },
@@ -335,7 +410,8 @@ function createWindow({ show = true } = {}) {
 function createTray() {
   const iconPath = path.join(__dirname, "../assets/trayTemplate.png");
   const icon = nativeImage.createFromPath(iconPath);
-  if (icon.isEmpty()) throw new Error(`Could not load tray icon at ${iconPath}`);
+  if (icon.isEmpty())
+    throw new Error(`Could not load tray icon at ${iconPath}`);
   icon.setTemplateImage(true);
 
   tray = new Tray(icon);
@@ -412,18 +488,32 @@ ipcMain.handle("clips:increase-view-count", (_, id) => incrementViewCount(id));
 ipcMain.handle("clips:delete-all", () => deleteAllClips());
 ipcMain.handle("app:settings:get", () => {
   const login = getLaunchAtStartupStatus();
-  return { ...appSettings, launchAtStartup: login.openAtLogin, loginItemStatus: login.status, loginAtLogin: login.openAtLogin };
+  return {
+    ...appSettings,
+    launchAtStartup: login.openAtLogin,
+    loginItemStatus: login.status,
+    loginAtLogin: login.openAtLogin,
+  };
 });
 ipcMain.handle("app:settings:set", (_, key, value) => {
-  if (!Object.hasOwn(DEFAULT_SETTINGS, key)) throw new Error("Unknown preference");
-  appSettings[key] = key === "maxHistory" ? Math.max(100, Math.min(5000, Number(value) || 500)) : Boolean(value);
+  if (!Object.hasOwn(DEFAULT_SETTINGS, key))
+    throw new Error("Unknown preference");
+  appSettings[key] =
+    key === "maxHistory"
+      ? Math.max(100, Math.min(5000, Number(value) || 500))
+      : Boolean(value);
   saveSettings();
   let loginStatus = null;
   if (key === "launchAtStartup") {
     try {
       loginStatus = configureLaunchAtStartup(appSettings.launchAtStartup);
-      if (appSettings.launchAtStartup && loginStatus.status === "requires-approval") {
-        console.warn("macOS requires approval for Pasteora in System Settings > General > Login Items.");
+      if (
+        appSettings.launchAtStartup &&
+        loginStatus.status === "requires-approval"
+      ) {
+        console.warn(
+          "macOS requires approval for Pasteora in System Settings > General > Login Items.",
+        );
       }
     } catch (error) {
       appSettings.launchAtStartup = false;
@@ -431,16 +521,27 @@ ipcMain.handle("app:settings:set", (_, key, value) => {
       throw error;
     }
   }
-  if (key === "clipboardMonitoring") appSettings.clipboardMonitoring ? startClipboardWatcher(mainWindow) : stopClipboardWatcher();
-  if (key === "ignoreDuplicates") setIgnoreDuplicates(appSettings.ignoreDuplicates);
+  if (key === "clipboardMonitoring")
+    appSettings.clipboardMonitoring
+      ? startClipboardWatcher(mainWindow)
+      : stopClipboardWatcher();
+  if (key === "ignoreDuplicates")
+    setIgnoreDuplicates(appSettings.ignoreDuplicates);
   if (key === "maxHistory") enforceClipLimit(appSettings.maxHistory);
   if (key === "maxHistory") enforceSnippetLimit(appSettings.maxHistory * 5);
   if (key === "maxHistory") setMaxHistory(appSettings.maxHistory);
   if (key === "showTray") {
     if (appSettings.showTray && !tray) createTray();
-    else if (!appSettings.showTray && tray) { tray.destroy(); tray = null; }
+    else if (!appSettings.showTray && tray) {
+      tray.destroy();
+      tray = null;
+    }
   }
-  return { ...appSettings, loginItemStatus: loginStatus?.status ?? null, loginAtLogin: loginStatus?.openAtLogin ?? appSettings.launchAtStartup };
+  return {
+    ...appSettings,
+    loginItemStatus: loginStatus?.status ?? null,
+    loginAtLogin: loginStatus?.openAtLogin ?? appSettings.launchAtStartup,
+  };
 });
 
 // ============================================================
@@ -483,17 +584,33 @@ ipcMain.handle("folders:delete", (_, id) => {
 // IPC - Snippets
 // ============================================================
 
-ipcMain.handle("folders:update-description", (_, id, description) => updateFolderDescription(id, description));
-ipcMain.handle("folders:update-order", (_, id, order) => updateFolderOrder(id, order));
-ipcMain.handle("snippets:add", (_, folderId, title, content, type) => addSnippet(folderId, title, content, type, appSettings.maxHistory * 5));
+ipcMain.handle("folders:update-description", (_, id, description) =>
+  updateFolderDescription(id, description),
+);
+ipcMain.handle("folders:update-order", (_, id, order) =>
+  updateFolderOrder(id, order),
+);
+ipcMain.handle("snippets:add", (_, folderId, title, content, type) =>
+  addSnippet(folderId, title, content, type, appSettings.maxHistory * 5),
+);
 ipcMain.handle("snippets:get-one", (_, id) => getSnippet(id));
 ipcMain.handle("snippets:get-all", () => getAllSnippets());
-ipcMain.handle("snippets:search", (_, query, folderId) => searchSnippets(query, folderId));
-ipcMain.handle("snippets:update", (_, id, title, content, type) => updateSnippet(id, title, content, type));
+ipcMain.handle("snippets:search", (_, query, folderId) =>
+  searchSnippets(query, folderId),
+);
+ipcMain.handle("snippets:update", (_, id, title, content, type) =>
+  updateSnippet(id, title, content, type),
+);
 ipcMain.handle("snippets:delete", (_, id) => deleteSnippet(id));
-ipcMain.handle("snippets:increase-view-count", (_, id) => incrementSnippetViewCount(id));
-ipcMain.handle("snippets:update-order", (_, id, order) => updateSnippetOrder(id, order));
-ipcMain.handle("snippets:save-clip", (_, clipId, folderId, title) => saveClipAsSnippet(clipId, folderId, title, appSettings.maxHistory * 5));
+ipcMain.handle("snippets:increase-view-count", (_, id) =>
+  incrementSnippetViewCount(id),
+);
+ipcMain.handle("snippets:update-order", (_, id, order) =>
+  updateSnippetOrder(id, order),
+);
+ipcMain.handle("snippets:save-clip", (_, clipId, folderId, title) =>
+  saveClipAsSnippet(clipId, folderId, title, appSettings.maxHistory * 5),
+);
 
 ipcMain.handle("snippets:get-by-folder", (_, folderId) => {
   return getSnippetsByFolder(folderId);
@@ -515,14 +632,24 @@ app.whenReady().then(() => {
   if (!hasAppLock) return;
   loadSettings();
   try {
-    if (appSettings.launchAtStartup && !(process.platform === "darwin" && app.isPackaged)) configureLaunchAtStartup(true);
+    if (
+      appSettings.launchAtStartup &&
+      !(process.platform === "darwin" && app.isPackaged)
+    )
+      configureLaunchAtStartup(true);
+  } catch (error) {
+    console.error("Could not configure launch at startup:", error);
   }
-  catch (error) { console.error("Could not configure launch at startup:", error); }
   let wasOpenedAtLogin = false;
   if (process.platform === "darwin") {
-    try { wasOpenedAtLogin = app.getLoginItemSettings().wasOpenedAtLogin; } catch { /* This can be absent for LaunchAgent starts. */ }
+    try {
+      wasOpenedAtLogin = app.getLoginItemSettings().wasOpenedAtLogin;
+    } catch {
+      /* This can be absent for LaunchAgent starts. */
+    }
   }
-  const launchedAtLogin = wasOpenedAtLogin || process.argv.includes("--pasteora-startup-hidden");
+  const launchedAtLogin =
+    wasOpenedAtLogin || process.argv.includes("--pasteora-startup-hidden");
   const win = createWindow({ show: !launchedAtLogin });
 
   if (appSettings.showTray) createTray();

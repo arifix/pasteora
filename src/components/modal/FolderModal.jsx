@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 
-const FolderModal = ({ onCancel, onCreate }) => {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+const FolderModal = ({ onCancel, onCreate, folder = null }) => {
+  const [name, setName] = useState(folder?.name ?? "");
+  const [description, setDescription] = useState(folder?.description ?? "");
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 backdrop-blur-[2px]">
       <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
@@ -14,10 +14,12 @@ const FolderModal = ({ onCancel, onCreate }) => {
 
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-slate-900">
-              Create folder
+              {folder ? "Edit folder" : "Create folder"}
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Organize your saved snippets into a folder.
+              {folder
+                ? "Update the folder name or description."
+                : "Organize your saved snippets into a folder."}
             </p>
           </div>
 
@@ -72,7 +74,7 @@ const FolderModal = ({ onCancel, onCreate }) => {
             onClick={() => onCreate(name.trim(), description.trim())}
             className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Create folder
+            {folder ? "Save changes" : "Create folder"}
           </button>
         </div>
       </div>

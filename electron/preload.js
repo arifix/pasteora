@@ -2,7 +2,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("pasteora", {
   getSettings: () => ipcRenderer.invoke("app:settings:get"),
-  setSetting: (key, value) => ipcRenderer.invoke("app:settings:set", key, value),
+  setSetting: (key, value) =>
+    ipcRenderer.invoke("app:settings:set", key, value),
   onNavigate: (callback) => {
     const listener = (_, page) => callback(page);
     ipcRenderer.on("app:navigate", listener);

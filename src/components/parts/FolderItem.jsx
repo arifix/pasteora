@@ -1,21 +1,57 @@
-const FolderItem = ({ icon: Icon, label, count, active, onClick }) => {
+import { Pencil, Trash2 } from "lucide-react";
+
+const FolderItem = ({
+  icon: Icon,
+  label,
+  count,
+  active,
+  onClick,
+  onEdit,
+  onDelete,
+}) => {
   return (
     <li>
-      <button
-        type="button"
-        onClick={onClick}
-        className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition ${
+      <div
+        className={`group flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-sm transition ${
           active
             ? "bg-blue-50 text-blue-600"
             : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
         }`}
       >
-        <Icon className="h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+        <button
+          type="button"
+          onClick={onClick}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <Icon className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        </button>
         {count > 0 && (
           <span className="text-xs tabular-nums text-slate-400">{count}</span>
         )}
-      </button>
+        {onEdit && (
+          <button
+            type="button"
+            title={`Edit ${label}`}
+            aria-label={`Edit ${label}`}
+            onClick={onEdit}
+            className="rounded p-1 text-slate-400 hover:bg-white hover:text-blue-600"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+        )}
+        {onDelete && (
+          <button
+            type="button"
+            title={`Delete ${label}`}
+            aria-label={`Delete ${label}`}
+            onClick={onDelete}
+            className="rounded p-1 text-slate-400 hover:bg-white hover:text-rose-600"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        )}
+      </div>
     </li>
   );
 };
