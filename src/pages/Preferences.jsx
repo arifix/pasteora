@@ -66,6 +66,15 @@ const Preferences = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (settings.appearance !== "System") return undefined;
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!media) return undefined;
+    const updateSystemTheme = () => applyAppearance("System");
+    media.addEventListener?.("change", updateSystemTheme);
+    return () => media.removeEventListener?.("change", updateSystemTheme);
+  }, [settings.appearance]);
+
   const update = async (key, value) => {
     setSettings((current) => {
       const next = { ...current, [key]: value };
@@ -79,7 +88,12 @@ const Preferences = () => {
       );
       return next;
     });
-    if (key === "appearance") applyAppearance(value);
+    if (key === "appearance") {
+      applyAppearance(value);
+      window.dispatchEvent(
+        new CustomEvent("pasteora:appearance-changed", { detail: value }),
+      );
+    }
     if (RUNTIME_KEYS.includes(key)) {
       let runtime = {};
       try {
@@ -108,10 +122,17 @@ const Preferences = () => {
           );
         }
       } catch (error) {
+        setSettings((current) => ({ ...current, [key]: settings[key] }));
+        runtime[key] = settings[key];
+        localStorage.setItem(
+          "pasteora-runtime-settings",
+          JSON.stringify(runtime),
+        );
         console.error(
           "Could not apply native preference. Restart Pasteora after updating the app:",
           error,
         );
+        toast.error("Could not apply preference");
       }
     }
   };

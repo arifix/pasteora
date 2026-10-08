@@ -498,11 +498,19 @@ ipcMain.handle("app:settings:get", () => {
 ipcMain.handle("app:settings:set", (_, key, value) => {
   if (!Object.hasOwn(DEFAULT_SETTINGS, key))
     throw new Error("Unknown preference");
-  appSettings[key] =
+
+  // IPC values come from the renderer. Normalize each supported type instead
+  // of allowing strings such as "false" to become truthy preferences.
+  const nextValue =
     key === "maxHistory"
-      ? Math.max(100, Math.min(5000, Number(value) || 500))
-      : Boolean(value);
-  saveSettings();
+      ? Math.max(100, Math.min(5000, Math.round(Number(value) || 500)))
+      : typeof value === "boolean"
+        ? value
+        : (() => {
+            throw new TypeError(`Invalid value for preference: ${key}`);
+          })();
+  const previousValue = appSettings[key];
+  appSettings[key] = nextValue;
   let loginStatus = null;
   if (key === "launchAtStartup") {
     try {
@@ -516,8 +524,7 @@ ipcMain.handle("app:settings:set", (_, key, value) => {
         );
       }
     } catch (error) {
-      appSettings.launchAtStartup = false;
-      saveSettings();
+      appSettings[key] = previousValue;
       throw error;
     }
   }
@@ -537,6 +544,7 @@ ipcMain.handle("app:settings:set", (_, key, value) => {
       tray = null;
     }
   }
+  saveSettings();
   return {
     ...appSettings,
     loginItemStatus: loginStatus?.status ?? null,

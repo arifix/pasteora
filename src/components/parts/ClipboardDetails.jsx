@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
   Clock,
+  Eye,
   Hash,
   Repeat,
   Type as TypeIcon,
@@ -97,6 +98,11 @@ const ClipboardDetails = ({ item, onClose }) => {
             icon={Repeat}
             label="Re-copied"
             value={`${item.copy_count || 0} times`}
+          />
+          <Stat
+            icon={Eye}
+            label="Viewed"
+            value={`${item.view_count || 0} times`}
           />
           <Stat icon={Hash} label="Size" value={formatBytes(item.content)} />
           <Stat icon={Pin} label="Pinned" value={item.pinned ? "Yes" : "No"} />

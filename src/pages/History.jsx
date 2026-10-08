@@ -218,10 +218,19 @@ const History = () => {
                           item={item}
                           active={item.id === selectedClipId}
                           onSelect={async () => {
+                            const opening = selectedClipId !== item.id;
                             setSelectedClipId((prev) =>
                               prev === item.id ? null : item.id,
                             );
                             try {
+                              if (opening) {
+                                await window.pasteora.incrementViewCount(
+                                  item.id,
+                                );
+                                window.dispatchEvent(
+                                  new Event("pasteora:clips-changed"),
+                                );
+                              }
                               const prefs = JSON.parse(
                                 localStorage.getItem("pasteora-ui-settings") ||
                                   "{}",
