@@ -28,6 +28,7 @@ Pasteora currently runs as a native desktop application and stores clipboard his
 - 🔎 Detail view for clipboard items
 - 🖥️ Electron desktop application
 - 🛎️ System tray support
+- ⌨️ Paste clipboard history and snippets into the previously active app from the macOS tray menu
 - ⚡ Real-time UI updates when new clips are detected
 - 🔌 Electron IPC communication
 - 🎨 React + Tailwind CSS interface
@@ -333,6 +334,8 @@ SQLite temporary files should not be committed:
 Cloud synchronization is **not implemented yet**.
 
 The current architecture keeps SQLite as the local database so that a future sync service can upload/download clipboard data without changing the core application.
+
+On macOS, selecting a history item or snippet from Pasteora's tray menu copies it and sends the standard Command+V shortcut to the previously active app. macOS may require granting Pasteora or `osascript` access in **System Settings → Privacy & Security → Accessibility**. If that permission is unavailable, the selected content is still copied to the clipboard.
 
 A possible future backend is:
 

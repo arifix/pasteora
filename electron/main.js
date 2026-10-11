@@ -10,7 +10,7 @@ const {
 
 const path = require("path");
 const fs = require("fs");
-const { execFileSync } = require("child_process");
+const { execFile, execFileSync } = require("child_process");
 const hasAppLock = app.requestSingleInstanceLock();
 
 if (!hasAppLock) {
@@ -244,6 +244,32 @@ function copyToClipboard(content) {
   setClipboardSnapshot(String(content));
 }
 
+function pasteFromTray(content) {
+  if (!content) return;
+
+  copyToClipboard(content);
+
+  // The tray menu closes before this runs, returning focus to the app that
+  // was active when the menu opened. Use the macOS paste shortcut there.
+  if (process.platform === "darwin") {
+    execFile(
+      "osascript",
+      [
+        "-e",
+        'delay 0.15\ntell application "System Events" to keystroke "v" using {command down}',
+      ],
+      (error) => {
+        if (error) {
+          console.warn(
+            "Could not paste from the tray. Allow Pasteora (or osascript) under System Settings > Privacy & Security > Accessibility.",
+            error.message,
+          );
+        }
+      },
+    );
+  }
+}
+
 function navigateToPage(page) {
   const win = showMainWindow();
   const navigate = () => win.webContents.send("app:navigate", page);
@@ -275,7 +301,7 @@ function updateTrayMenu() {
       submenu: group.map((clip) => ({
         label: truncateText(clip.content, 50),
         click: () => {
-          copyToClipboard(clip.content);
+          pasteFromTray(clip.content);
           try {
             incrementCopyCount(clip.id);
           } catch (error) {
@@ -301,7 +327,7 @@ function updateTrayMenu() {
       label: truncateText(snippet.title || snippet.content, 25),
 
       click: () => {
-        copyToClipboard(snippet.content);
+        pasteFromTray(snippet.content);
 
         // Update snippet copy statistics
         try {
@@ -373,12 +399,29 @@ function createWindow({ show = true } = {}) {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      devTools: !app.isPackaged,
     },
 
     icon: logo,
   });
 
   mainWindow = win;
+
+  if (app.isPackaged) {
+    win.webContents.on("before-input-event", (event, input) => {
+      if (input.type !== "keyDown") return;
+
+      const key = input.key.toLowerCase();
+      const commandOrControl = input.meta || input.control;
+      const devToolsShortcut =
+        key === "f12" ||
+        (input.control && input.shift && ["i", "j", "c"].includes(key)) ||
+        (input.meta && input.alt && ["i", "j", "c"].includes(key));
+      const reloadShortcut = key === "f5" || (commandOrControl && key === "r");
+
+      if (devToolsShortcut || reloadShortcut) event.preventDefault();
+    });
+  }
 
   if (!app.isPackaged) {
     win.loadURL("http://127.0.0.1:5173");
