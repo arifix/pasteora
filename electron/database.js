@@ -268,23 +268,15 @@ function enforceClipLimit(limit) {
     .run(now, now, excess).changes;
 }
 
-function enforceSnippetLimit(limit) {
-  const max = Math.max(1, Number(limit) || 2500);
-  const excess =
-    db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM snippets_items WHERE deleted_at IS NULL",
-      )
-      .get().count - max;
-  if (excess <= 0) return 0;
-  const now = new Date().toISOString();
-  return db
-    .prepare(
-      `UPDATE snippets_items SET deleted_at = ?, updated_at = ? WHERE id IN (
-    SELECT id FROM snippets_items WHERE deleted_at IS NULL ORDER BY created_at ASC, rowid ASC LIMIT ?
-  )`,
-    )
-    .run(now, now, excess).changes;
+// Keep the configured limits enforced and permanently remove rows that were
+// already soft-deleted by the history limit enforcement above.
+function cleanupDatabase(maxHistory) {
+  const cleanup = db.transaction(() => {
+    enforceClipLimit(maxHistory);
+    db.prepare("DELETE FROM clips WHERE deleted_at IS NOT NULL").run();
+  });
+
+  return cleanup();
 }
 
 function togglePin(id) {
@@ -592,13 +584,7 @@ function deleteFolder(id) {
 }
 
 // SNIPPETS
-function addSnippet(
-  folderId,
-  title,
-  content,
-  type = "text",
-  maxSnippets = 2500,
-) {
+function addSnippet(folderId, title, content, type = "text") {
   if (!folderId) {
     return null;
   }
@@ -643,8 +629,6 @@ function addSnippet(
     )
   `,
   ).run(id, folderId, cleanTitle, cleanContent, contentHash, type, now, now);
-
-  enforceSnippetLimit(maxSnippets);
 
   return getSnippet(id);
 }
@@ -883,7 +867,7 @@ function updateSnippetOrder(id, sortOrder) {
 }
 
 // Save clipboard item as snippet
-function saveClipAsSnippet(clipId, folderId, title = null, maxSnippets = 2500) {
+function saveClipAsSnippet(clipId, folderId, title = null) {
   const clip = getClip(clipId);
 
   if (!clip) {
@@ -900,7 +884,6 @@ function saveClipAsSnippet(clipId, folderId, title = null, maxSnippets = 2500) {
     snippetTitle,
     clip.content,
     clip.type,
-    maxSnippets,
   );
 }
 
@@ -914,7 +897,7 @@ module.exports = {
   deleteAllClips,
   clearClips,
   enforceClipLimit,
-  enforceSnippetLimit,
+  cleanupDatabase,
   togglePin,
   incrementCopyCount,
   incrementViewCount,

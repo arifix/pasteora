@@ -29,7 +29,7 @@ const {
   deleteClip,
   deleteAllClips,
   enforceClipLimit,
-  enforceSnippetLimit,
+  cleanupDatabase,
   togglePin,
   clearClips,
   getClipCountByType,
@@ -75,6 +75,8 @@ const {
 let mainWindow = null;
 let tray = null;
 let trayRefreshInterval = null;
+let databaseCleanupInterval = null;
+const DATABASE_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const DEFAULT_SETTINGS = {
   launchAtStartup: false,
   showTray: true,
@@ -111,8 +113,7 @@ function loadSettings() {
   }
   setIgnoreDuplicates(appSettings.ignoreDuplicates);
   setMaxHistory(appSettings.maxHistory);
-  enforceClipLimit(appSettings.maxHistory);
-  enforceSnippetLimit(appSettings.maxHistory * 5);
+  cleanupDatabase(appSettings.maxHistory);
 }
 
 function escapePlist(value) {
@@ -577,9 +578,10 @@ ipcMain.handle("app:settings:set", (_, key, value) => {
       : stopClipboardWatcher();
   if (key === "ignoreDuplicates")
     setIgnoreDuplicates(appSettings.ignoreDuplicates);
-  if (key === "maxHistory") enforceClipLimit(appSettings.maxHistory);
-  if (key === "maxHistory") enforceSnippetLimit(appSettings.maxHistory * 5);
-  if (key === "maxHistory") setMaxHistory(appSettings.maxHistory);
+  if (key === "maxHistory") {
+    setMaxHistory(appSettings.maxHistory);
+    cleanupDatabase(appSettings.maxHistory);
+  }
   if (key === "showTray") {
     if (appSettings.showTray && !tray) createTray();
     else if (!appSettings.showTray && tray) {
@@ -642,7 +644,7 @@ ipcMain.handle("folders:update-order", (_, id, order) =>
   updateFolderOrder(id, order),
 );
 ipcMain.handle("snippets:add", (_, folderId, title, content, type) =>
-  addSnippet(folderId, title, content, type, appSettings.maxHistory * 5),
+  addSnippet(folderId, title, content, type),
 );
 ipcMain.handle("snippets:get-one", (_, id) => getSnippet(id));
 ipcMain.handle("snippets:get-all", () => getAllSnippets());
@@ -660,7 +662,7 @@ ipcMain.handle("snippets:update-order", (_, id, order) =>
   updateSnippetOrder(id, order),
 );
 ipcMain.handle("snippets:save-clip", (_, clipId, folderId, title) =>
-  saveClipAsSnippet(clipId, folderId, title, appSettings.maxHistory * 5),
+  saveClipAsSnippet(clipId, folderId, title),
 );
 
 ipcMain.handle("snippets:get-by-folder", (_, folderId) => {
@@ -682,6 +684,13 @@ ipcMain.handle("snippets:increase-copy-count", (_, id) => {
 app.whenReady().then(() => {
   if (!hasAppLock) return;
   loadSettings();
+  databaseCleanupInterval = setInterval(() => {
+    try {
+      cleanupDatabase(appSettings.maxHistory);
+    } catch (error) {
+      console.error("Could not clean up database history:", error);
+    }
+  }, DATABASE_CLEANUP_INTERVAL_MS);
   try {
     if (
       appSettings.launchAtStartup &&
@@ -741,6 +750,11 @@ app.on("before-quit", () => {
   if (trayRefreshInterval) {
     clearInterval(trayRefreshInterval);
     trayRefreshInterval = null;
+  }
+
+  if (databaseCleanupInterval) {
+    clearInterval(databaseCleanupInterval);
+    databaseCleanupInterval = null;
   }
 });
 
