@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   Copy,
   FileCode2,
@@ -21,6 +21,7 @@ const Snippets = () => {
   const [snippets, setSnippets] = useState([]);
   const [selectedFolder, setSelectedFolder] = useState("all");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState(null);
   const [deletingFolder, setDeletingFolder] = useState(null);
@@ -168,14 +169,24 @@ const Snippets = () => {
       snippets.filter(
         (item) =>
           (selectedFolder === "all" || item.folder_id === selectedFolder) &&
-          (!query.trim() ||
+          (!deferredQuery.trim() ||
             `${item.title} ${item.content}`
               .toLowerCase()
-              .includes(query.trim().toLowerCase())),
+              .includes(deferredQuery.trim().toLowerCase())),
       ),
-    [snippets, selectedFolder, query],
+    [snippets, selectedFolder, deferredQuery],
   );
   const currentFolder = folders.find((folder) => folder.id === selectedFolder);
+  const folderNames = useMemo(
+    () => new Map(folders.map((folder) => [folder.id, folder.name])),
+    [folders],
+  );
+  const snippetCounts = useMemo(() => {
+    const counts = new Map();
+    for (const snippet of snippets)
+      counts.set(snippet.folder_id, (counts.get(snippet.folder_id) || 0) + 1);
+    return counts;
+  }, [snippets]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-slate-800">
@@ -253,10 +264,7 @@ const Snippets = () => {
                   key={folder.id}
                   icon={Folder}
                   label={folder.name}
-                  count={
-                    snippets.filter((item) => item.folder_id === folder.id)
-                      .length
-                  }
+                  count={snippetCounts.get(folder.id) || 0}
                   active={selectedFolder === folder.id}
                   onClick={() => setSelectedFolder(folder.id)}
                   onEdit={() => {
@@ -320,9 +328,7 @@ const Snippets = () => {
                             {snippet.title}
                           </h3>
                           <p className="mt-1 text-[11px] text-slate-400">
-                            {folders.find(
-                              (folder) => folder.id === snippet.folder_id,
-                            )?.name ?? "Unfiled"}
+                            {folderNames.get(snippet.folder_id) ?? "Unfiled"}
                           </p>
                         </div>
                         <button

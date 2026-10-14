@@ -1,5 +1,6 @@
 const Database = require("better-sqlite3");
 const path = require("path");
+const fs = require("fs");
 const crypto = require("crypto");
 const { app } = require("electron");
 
@@ -7,7 +8,26 @@ const { app } = require("electron");
 const userDataPath = app.getPath("userData");
 const dbPath = path.join(userDataPath, "pasteora.db");
 
+if (process.platform !== "win32") {
+  try {
+    fs.mkdirSync(userDataPath, { recursive: true, mode: 0o700 });
+    fs.chmodSync(userDataPath, 0o700);
+  } catch (error) {
+    console.warn("Could not restrict Pasteora data directory permissions:", error.message);
+  }
+}
+
 const db = new Database(dbPath);
+
+// Clipboard history is sensitive. Restrict the local database to the current
+// OS user where POSIX permissions are available.
+if (process.platform !== "win32") {
+  try {
+    fs.chmodSync(dbPath, 0o600);
+  } catch (error) {
+    console.warn("Could not restrict local database permissions:", error.message);
+  }
+}
 
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
@@ -186,6 +206,19 @@ function getClips() {
     `,
     )
     .all();
+}
+
+function getRecentClips(limit = 100) {
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit) || 100)));
+  return db
+    .prepare(
+      `SELECT id, content, type, is_pinned, copy_count, created_at
+       FROM clips
+       WHERE deleted_at IS NULL
+       ORDER BY is_pinned DESC, created_at DESC
+       LIMIT ?`,
+    )
+    .all(safeLimit);
 }
 
 function getClip(id) {
@@ -651,7 +684,20 @@ function getSnippet(id) {
     .get(id);
 }
 
-function getSnippetsByFolder(folderId) {
+function getSnippetsByFolder(folderId, limit = null) {
+  if (Number.isFinite(Number(limit)) && limit !== null) {
+    const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit))));
+    return db
+      .prepare(
+        `SELECT id, folder_id, title, content, type, sort_order, created_at,
+                updated_at, last_copied_at, copy_count, last_viewed_at, view_count
+         FROM snippets_items
+         WHERE folder_id = ? AND deleted_at IS NULL
+         ORDER BY sort_order ASC, created_at DESC
+         LIMIT ?`,
+      )
+      .all(folderId, safeLimit);
+  }
   return db
     .prepare(
       `
@@ -892,6 +938,7 @@ module.exports = {
 
   addClip,
   getClips,
+  getRecentClips,
   getClip,
   deleteClip,
   deleteAllClips,

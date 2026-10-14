@@ -5,6 +5,7 @@ let lastClipboard = "";
 let interval = null;
 let ignoreDuplicates = true;
 let maxHistory = 500;
+const MAX_CLIP_BYTES = 2 * 1024 * 1024;
 
 // Detect Clipboard Content Type
 const detectType = (text) => {
@@ -123,7 +124,7 @@ const detectType = (text) => {
 };
 
 // Clipboard Check
-function checkClipboard(mainWindow) {
+function checkClipboard(mainWindow, onChange) {
   try {
     const text = clipboard.readText();
 
@@ -139,6 +140,10 @@ function checkClipboard(mainWindow) {
 
     lastClipboard = text;
 
+    if (Buffer.byteLength(text, "utf8") > MAX_CLIP_BYTES) {
+      return;
+    }
+
     const type = detectType(text);
 
     const result = addClip(text, type, ignoreDuplicates);
@@ -152,7 +157,7 @@ function checkClipboard(mainWindow) {
       return;
     }
 
-    console.log("Clipboard result:", result);
+    if (result.copy_count === 1) onChange?.();
 
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
@@ -174,21 +179,21 @@ function checkClipboard(mainWindow) {
      */
 
     if (result.copy_count === 1) {
-      mainWindow.webContents.send("clipboard:new", result);
+      mainWindow.webContents.send("clipboard:new");
     } else {
-      mainWindow.webContents.send("clipboard:updated", result);
+      mainWindow.webContents.send("clipboard:updated");
     }
 
     // Also emit a generic event
     // if your React app uses it.
-    mainWindow.webContents.send("clips:changed", result);
+    mainWindow.webContents.send("clips:changed");
   } catch (error) {
-    console.error("Clipboard watcher error:", error);
+    console.error("Clipboard watcher error:", error.message);
   }
 }
 
 // Start Clipboard Watcher
-function startClipboardWatcher(mainWindow) {
+function startClipboardWatcher(mainWindow, onChange) {
   if (interval) {
     return;
   }
@@ -202,7 +207,7 @@ function startClipboardWatcher(mainWindow) {
   }
 
   interval = setInterval(() => {
-    checkClipboard(mainWindow);
+    checkClipboard(mainWindow, onChange);
   }, 500);
 
   console.log("Pasteora clipboard watcher started");

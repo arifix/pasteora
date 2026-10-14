@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
 import Sidebar from "../components/Sidebar";
@@ -11,9 +11,11 @@ import toast from "react-hot-toast";
 const History = () => {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [items, setItems] = useState([]);
   const [clipCount, setClipCount] = useState([]);
   const [selectedClipId, setSelectedClipId] = useState(null);
+  const [visibleLimit, setVisibleLimit] = useState(100);
 
   const getAllClip = async () => {
     try {
@@ -53,7 +55,6 @@ const History = () => {
     };
     const off = window.pasteora.onClipsChanged(refresh);
     window.addEventListener("pasteora:clips-changed", refresh);
-    const timer = setInterval(refresh, 1500);
     let uiSettings = {};
     try {
       uiSettings = JSON.parse(
@@ -79,7 +80,6 @@ const History = () => {
       off?.();
       offNew?.();
       window.removeEventListener("pasteora:clips-changed", refresh);
-      clearInterval(timer);
     };
   }, []);
 
@@ -92,8 +92,8 @@ const History = () => {
       list = list.filter((i) => i.type === filter);
     }
 
-    if (query.trim()) {
-      const q = query.toLowerCase();
+    if (deferredQuery.trim()) {
+      const q = deferredQuery.toLowerCase();
 
       list = list.filter((i) => i.content.toLowerCase().includes(q));
     }
@@ -105,7 +105,14 @@ const History = () => {
 
       return b.timestamp - a.timestamp;
     });
-  }, [items, filter, query]);
+  }, [items, filter, deferredQuery]);
+
+  useEffect(() => setVisibleLimit(100), [filter, query]);
+
+  const visibleItems = useMemo(
+    () => filtered.slice(0, visibleLimit),
+    [filtered, visibleLimit],
+  );
 
   const clipboardSelected = useMemo(
     () => items.find((i) => i.id === selectedClipId) ?? null,
@@ -212,7 +219,7 @@ const History = () => {
                         duration: 0.2,
                       }}
                     >
-                      {filtered.map((item) => (
+                      {visibleItems.map((item) => (
                         <ClipboardCard
                           key={item.id}
                           item={item}
@@ -256,6 +263,15 @@ const History = () => {
                         />
                       ))}
                     </motion.div>
+                    {visibleItems.length < filtered.length && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit((limit) => limit + 100)}
+                        className="my-3 w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Load older items ({filtered.length - visibleItems.length} remaining)
+                      </button>
+                    )}
                   </div>
                 </div>
               )}

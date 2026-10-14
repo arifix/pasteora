@@ -9,6 +9,7 @@ const {
 } = require("electron");
 
 const path = require("path");
+const { pathToFileURL } = require("url");
 const fs = require("fs");
 const { execFile, execFileSync } = require("child_process");
 const hasAppLock = app.requestSingleInstanceLock();
@@ -25,6 +26,7 @@ const {
   // Clips
   addClip,
   getClips,
+  getRecentClips,
   getClip,
   deleteClip,
   deleteAllClips,
@@ -74,9 +76,10 @@ const {
 
 let mainWindow = null;
 let tray = null;
-let trayRefreshInterval = null;
 let databaseCleanupInterval = null;
 const DATABASE_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
+const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
+const MAX_CLIPBOARD_WRITE_BYTES = 32 * 1024 * 1024;
 const DEFAULT_SETTINGS = {
   launchAtStartup: false,
   showTray: true,
@@ -88,10 +91,13 @@ let appSettings = { ...DEFAULT_SETTINGS };
 
 function saveSettings() {
   try {
+    const settingsPath = path.join(app.getPath("userData"), "preferences.json");
     fs.writeFileSync(
-      path.join(app.getPath("userData"), "preferences.json"),
+      settingsPath,
       JSON.stringify(appSettings, null, 2),
+      { mode: 0o600 },
     );
+    if (process.platform !== "win32") fs.chmodSync(settingsPath, 0o600);
   } catch (error) {
     console.error("Could not save preferences:", error);
   }
@@ -196,6 +202,41 @@ function getLaunchAtStartupStatus() {
   }
 }
 
+function isAppUrl(value) {
+  if (!value) return false;
+  if (!app.isPackaged) {
+    try {
+      const url = new URL(value);
+      return url.origin === "http://127.0.0.1:5173" && url.pathname === "/";
+    } catch {
+      return false;
+    }
+  }
+  return value === pathToFileURL(path.join(__dirname, "../dist/index.html")).href;
+}
+
+function handleIpc(channel, listener) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (
+      !mainWindow ||
+      event.sender.id !== mainWindow.webContents.id ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !isAppUrl(event.senderFrame.url)
+    ) {
+      throw new Error("Untrusted IPC sender");
+    }
+    return listener(event, ...args);
+  });
+}
+
+function validateText(value, field, { optional = false, maxBytes = MAX_CONTENT_BYTES } = {}) {
+  if (optional && (value === null || value === undefined)) return null;
+  if (typeof value !== "string" || Buffer.byteLength(value, "utf8") > maxBytes) {
+    throw new TypeError(`Invalid or oversized ${field}`);
+  }
+  return value;
+}
+
 // ============================================================
 // Utility
 // ============================================================
@@ -292,7 +333,7 @@ function updateTrayMenu() {
   // History
   // ----------------------------------------------------------
 
-  const clips = getClips().slice(0, 100);
+  const clips = getRecentClips(100);
   const historyItems = [];
   for (let offset = 0; offset < 100; offset += 10) {
     const group = clips.slice(offset, offset + 10);
@@ -322,7 +363,7 @@ function updateTrayMenu() {
   const folders = getFolders();
 
   const folderItems = folders.map((folder) => {
-    const snippets = getSnippetsByFolder(folder.id).slice(0, 10);
+    const snippets = getSnippetsByFolder(folder.id, 10);
 
     const snippetItems = snippets.map((snippet) => ({
       label: truncateText(snippet.title || snippet.content, 25),
@@ -371,6 +412,7 @@ function updateTrayMenu() {
       click: () => {
         clearClips();
         updateTrayMenu();
+        notifyClipsChanged();
       },
     },
     { label: "Edit Snippets…", click: () => navigateToPage("snippets") },
@@ -380,6 +422,12 @@ function updateTrayMenu() {
   ]);
 
   tray.setContextMenu(contextMenu);
+}
+
+function notifyClipsChanged() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("clips:changed");
+  }
 }
 
 // ============================================================
@@ -400,6 +448,7 @@ function createWindow({ show = true } = {}) {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       devTools: !app.isPackaged,
     },
 
@@ -407,6 +456,11 @@ function createWindow({ show = true } = {}) {
   });
 
   mainWindow = win;
+
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
 
   if (app.isPackaged) {
     win.webContents.on("before-input-event", (event, input) => {
@@ -472,19 +526,24 @@ function createTray() {
 // IPC - Clips
 // ============================================================
 
-ipcMain.handle("clips:get", () => {
+handleIpc("clips:get", () => {
   return getClips();
 });
-ipcMain.handle("clipboard:write", (_, content) => {
-  const text = String(content ?? "");
+handleIpc("clipboard:write", (_, content) => {
+  const text = validateText(content, "clipboard text", {
+    maxBytes: MAX_CLIPBOARD_WRITE_BYTES,
+  });
   clipboard.writeText(text);
   setClipboardSnapshot(text);
   return true;
 });
-ipcMain.handle("clips:get-one", (_, id) => getClip(id));
-ipcMain.handle("clips:search", (_, query) => searchClips(query));
+handleIpc("clips:get-one", (_, id) => getClip(id));
+handleIpc("clips:search", (_, query) =>
+  searchClips(validateText(query, "search query", { optional: true, maxBytes: 1024 })),
+);
 
-ipcMain.handle("clips:add", (_, content, type = "text") => {
+handleIpc("clips:add", (_, content, type = "text") => {
+  validateText(content, "clip content");
   const clip = addClip(content, type, appSettings.ignoreDuplicates);
   enforceClipLimit(appSettings.maxHistory);
 
@@ -493,7 +552,7 @@ ipcMain.handle("clips:add", (_, content, type = "text") => {
   return clip;
 });
 
-ipcMain.handle("clips:delete", (_, id) => {
+handleIpc("clips:delete", (_, id) => {
   const result = deleteClip(id);
 
   updateTrayMenu();
@@ -501,7 +560,7 @@ ipcMain.handle("clips:delete", (_, id) => {
   return result;
 });
 
-ipcMain.handle("clips:toggle-pin", (_, id) => {
+handleIpc("clips:toggle-pin", (_, id) => {
   const result = togglePin(id);
 
   updateTrayMenu();
@@ -509,7 +568,7 @@ ipcMain.handle("clips:toggle-pin", (_, id) => {
   return result;
 });
 
-ipcMain.handle("clips:clear", () => {
+handleIpc("clips:clear", () => {
   const result = clearClips();
 
   updateTrayMenu();
@@ -517,20 +576,21 @@ ipcMain.handle("clips:clear", () => {
   return result;
 });
 
-ipcMain.handle("clips:type-count", () => {
+handleIpc("clips:type-count", () => {
   return getClipCountByType();
 });
 
-ipcMain.handle("clips:increase-copy-count", (_, id) => {
-  const result = incrementCopyCount(id);
-
+handleIpc("clips:increase-copy-count", (_, id) => {
+  return incrementCopyCount(id);
+});
+handleIpc("clips:increase-view-count", (_, id) => incrementViewCount(id));
+handleIpc("clips:delete-all", () => {
+  const result = deleteAllClips();
   updateTrayMenu();
-
+  notifyClipsChanged();
   return result;
 });
-ipcMain.handle("clips:increase-view-count", (_, id) => incrementViewCount(id));
-ipcMain.handle("clips:delete-all", () => deleteAllClips());
-ipcMain.handle("app:settings:get", () => {
+handleIpc("app:settings:get", () => {
   const login = getLaunchAtStartupStatus();
   return {
     ...appSettings,
@@ -539,7 +599,7 @@ ipcMain.handle("app:settings:get", () => {
     loginAtLogin: login.openAtLogin,
   };
 });
-ipcMain.handle("app:settings:set", (_, key, value) => {
+handleIpc("app:settings:set", (_, key, value) => {
   if (!Object.hasOwn(DEFAULT_SETTINGS, key))
     throw new Error("Unknown preference");
 
@@ -574,7 +634,7 @@ ipcMain.handle("app:settings:set", (_, key, value) => {
   }
   if (key === "clipboardMonitoring")
     appSettings.clipboardMonitoring
-      ? startClipboardWatcher(mainWindow)
+      ? startClipboardWatcher(mainWindow, updateTrayMenu)
       : stopClipboardWatcher();
   if (key === "ignoreDuplicates")
     setIgnoreDuplicates(appSettings.ignoreDuplicates);
@@ -601,7 +661,9 @@ ipcMain.handle("app:settings:set", (_, key, value) => {
 // IPC - Folders
 // ============================================================
 
-ipcMain.handle("folders:add", (_, name, description = null) => {
+handleIpc("folders:add", (_, name, description = null) => {
+  validateText(name, "folder name", { maxBytes: 512 });
+  validateText(description, "folder description", { optional: true, maxBytes: 4096 });
   const folder = addFolder(name, description);
 
   updateTrayMenu();
@@ -609,15 +671,16 @@ ipcMain.handle("folders:add", (_, name, description = null) => {
   return folder;
 });
 
-ipcMain.handle("folders:get-one", (_, id) => {
+handleIpc("folders:get-one", (_, id) => {
   return getFolder(id);
 });
 
-ipcMain.handle("folders:get", () => {
+handleIpc("folders:get", () => {
   return getFolders();
 });
 
-ipcMain.handle("folders:rename", (_, id, newName) => {
+handleIpc("folders:rename", (_, id, newName) => {
+  validateText(newName, "folder name", { maxBytes: 512 });
   const folder = renameFolder(id, newName);
 
   updateTrayMenu();
@@ -625,7 +688,7 @@ ipcMain.handle("folders:rename", (_, id, newName) => {
   return folder;
 });
 
-ipcMain.handle("folders:delete", (_, id) => {
+handleIpc("folders:delete", (_, id) => {
   const result = deleteFolder(id);
 
   updateTrayMenu();
@@ -637,44 +700,64 @@ ipcMain.handle("folders:delete", (_, id) => {
 // IPC - Snippets
 // ============================================================
 
-ipcMain.handle("folders:update-description", (_, id, description) =>
-  updateFolderDescription(id, description),
+handleIpc("folders:update-description", (_, id, description) =>
+  updateFolderDescription(
+    id,
+    validateText(description, "folder description", { optional: true, maxBytes: 4096 }),
+  ),
 );
-ipcMain.handle("folders:update-order", (_, id, order) =>
-  updateFolderOrder(id, order),
+handleIpc("folders:update-order", (_, id, order) => {
+  const result = updateFolderOrder(id, order);
+  updateTrayMenu();
+  return result;
+});
+handleIpc("snippets:add", (_, folderId, title, content, type) => {
+  validateText(title, "snippet title", { maxBytes: 512 });
+  validateText(content, "snippet content");
+  const result = addSnippet(folderId, title, content, type);
+  updateTrayMenu();
+  return result;
+});
+handleIpc("snippets:get-one", (_, id) => getSnippet(id));
+handleIpc("snippets:get-all", () => getAllSnippets());
+handleIpc("snippets:search", (_, query, folderId) =>
+  searchSnippets(
+    validateText(query, "search query", { optional: true, maxBytes: 1024 }),
+    folderId,
+  ),
 );
-ipcMain.handle("snippets:add", (_, folderId, title, content, type) =>
-  addSnippet(folderId, title, content, type),
-);
-ipcMain.handle("snippets:get-one", (_, id) => getSnippet(id));
-ipcMain.handle("snippets:get-all", () => getAllSnippets());
-ipcMain.handle("snippets:search", (_, query, folderId) =>
-  searchSnippets(query, folderId),
-);
-ipcMain.handle("snippets:update", (_, id, title, content, type) =>
-  updateSnippet(id, title, content, type),
-);
-ipcMain.handle("snippets:delete", (_, id) => deleteSnippet(id));
-ipcMain.handle("snippets:increase-view-count", (_, id) =>
+handleIpc("snippets:update", (_, id, title, content, type) => {
+  validateText(title, "snippet title", { maxBytes: 512 });
+  validateText(content, "snippet content");
+  const result = updateSnippet(id, title, content, type);
+  updateTrayMenu();
+  return result;
+});
+handleIpc("snippets:delete", (_, id) => {
+  const result = deleteSnippet(id);
+  updateTrayMenu();
+  return result;
+});
+handleIpc("snippets:increase-view-count", (_, id) =>
   incrementSnippetViewCount(id),
 );
-ipcMain.handle("snippets:update-order", (_, id, order) =>
-  updateSnippetOrder(id, order),
-);
-ipcMain.handle("snippets:save-clip", (_, clipId, folderId, title) =>
-  saveClipAsSnippet(clipId, folderId, title),
-);
+handleIpc("snippets:update-order", (_, id, order) => {
+  const result = updateSnippetOrder(id, order);
+  updateTrayMenu();
+  return result;
+});
+handleIpc("snippets:save-clip", (_, clipId, folderId, title) => {
+  const result = saveClipAsSnippet(clipId, folderId, title);
+  updateTrayMenu();
+  return result;
+});
 
-ipcMain.handle("snippets:get-by-folder", (_, folderId) => {
+handleIpc("snippets:get-by-folder", (_, folderId) => {
   return getSnippetsByFolder(folderId);
 });
 
-ipcMain.handle("snippets:increase-copy-count", (_, id) => {
-  const result = incrementSnippetCopyCount(id);
-
-  updateTrayMenu();
-
-  return result;
+handleIpc("snippets:increase-copy-count", (_, id) => {
+  return incrementSnippetCopyCount(id);
 });
 
 // ============================================================
@@ -715,18 +798,7 @@ app.whenReady().then(() => {
   if (appSettings.showTray) createTray();
 
   // Start clipboard watcher
-  if (appSettings.clipboardMonitoring) startClipboardWatcher(win);
-
-  // ----------------------------------------------------------
-  // Refresh tray periodically
-  //
-  // Clipboard history can change in the background and
-  // snippets/folders can change from the React UI.
-  // ----------------------------------------------------------
-
-  trayRefreshInterval = setInterval(() => {
-    updateTrayMenu();
-  }, 2000);
+  if (appSettings.clipboardMonitoring) startClipboardWatcher(win, updateTrayMenu);
 
   // macOS
   app.on("activate", () => {
@@ -746,11 +818,6 @@ app.on("before-quit", () => {
   app.isQuitting = true;
 
   stopClipboardWatcher();
-
-  if (trayRefreshInterval) {
-    clearInterval(trayRefreshInterval);
-    trayRefreshInterval = null;
-  }
 
   if (databaseCleanupInterval) {
     clearInterval(databaseCleanupInterval);

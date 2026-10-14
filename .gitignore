@@ -25,3 +25,9 @@ dist-ssr
 .env
 
 release
+
+# Local clipboard data and exports
+*.db
+*.db-wal
+*.db-shm
+pasteora-backup-*.json

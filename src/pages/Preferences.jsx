@@ -198,7 +198,7 @@ const Preferences = () => {
           <PreferenceSection title="Clipboard">
             <PreferenceRow
               title="Clipboard monitoring"
-              description="Automatically save copied text to local history"
+              description="Automatically save copied text to local history. Avoid copying sensitive data you do not want retained."
             >
               <PreferenceToggle
                 enabled={settings.clipboardMonitoring}

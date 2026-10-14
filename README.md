@@ -1,266 +1,174 @@
 # Pasteora
 
-> A fast desktop clipboard manager built with Electron, React, Tailwind CSS, and SQLite.
+Pasteora is a local-first desktop clipboard manager built with Electron, React,
+Tailwind CSS, and SQLite. It captures text copied to the system clipboard,
+organizes saved snippets, and lets you search and reuse recent content.
 
-Pasteora automatically monitors your system clipboard and keeps a searchable history of copied content. It is designed primarily for developers and power users who frequently reuse text, URLs, code snippets, JSON, commands, emails, colors, and other clipboard content.
+## Status
 
----
+Pasteora is an early-stage MVP. It has no online account, cloud backup, or
+multi-device sync. The profile shown on the Account page is local to this
+installation.
 
-## 🚧 Status
+## Features
 
-**Early development / MVP**
+- Automatic text clipboard monitoring, which can be paused in Preferences.
+- Local SQLite history with duplicate grouping, copy/view counts, and pinning.
+- Search and filters for clipboard history.
+- Saved snippets organized into folders.
+- Clipboard type detection for text, URLs, email, colors, JSON, XML, HTML,
+  Markdown, SQL, YAML, CSV, code, regex, phone numbers, UUIDs, IP addresses,
+  Base64, numbers, and dates.
+- System tray menus for recent history and snippets.
+- On macOS, selecting an item from the tray copies it and attempts Command+V in
+  the previously active app.
+- JSON export of clipboard history, folders, and snippets.
+- Light, dark, and system appearance settings.
 
-Pasteora currently runs as a native desktop application and stores clipboard history locally using SQLite.
+Pasteora stores text as copied. Type detection only labels content; it does not
+rewrite it. Images and files are not currently captured as history items.
 
----
+## Clipboard capture and retention
 
-## ✨ Current Features
+When monitoring is enabled, Pasteora checks the text clipboard about twice per
+second. It skips empty text, unchanged clipboard contents, and newly captured
+text larger than 2 MiB. The watcher stores content locally and updates the UI
+when history changes. It does not send clipboard contents to a network service.
 
-- 📋 Automatic clipboard monitoring
-- 💾 Local SQLite storage
-- 🔄 Duplicate clipboard detection
-- 📊 Copy count tracking
-- 👁️ View count tracking
-- 📌 Pin clipboard items
-- 🔍 Search clipboard history
-- 🗂️ Filter clipboard items by type
-- 📝 Manual clipboard entry
-- 🔎 Detail view for clipboard items
-- 🖥️ Electron desktop application
-- 🛎️ System tray support
-- ⌨️ Paste clipboard history and snippets into the previously active app from the macOS tray menu
-- ⚡ Real-time UI updates when new clips are detected
-- 🔌 Electron IPC communication
-- 🎨 React + Tailwind CSS interface
-- 🌍 Unicode support
-- 🧠 Automatic clipboard type detection
+Duplicate grouping is enabled by default. Copying matching text updates the
+existing record's counters instead of adding another row. History is limited by
+the **Maximum history** preference (500 items by default; options are 100, 500,
+1,000, and 5,000). Pinned items are retained when the app enforces the limit.
+Unpinned items beyond the limit are removed. If pinned items alone exceed the
+limit, the total can remain above it. Clearing history leaves pinned items in
+place.
 
----
+The history screen initially renders 100 items and offers a **Load older items**
+button for the rest. Search is local and covers the loaded history. Clipboard
+history is not currently encrypted by Pasteora.
 
-## 🧠 Clipboard Type Detection
+## Privacy and local data
 
-Pasteora automatically analyzes copied content and assigns a type.
+Clipboard data can contain passwords, private messages, or work information.
+Enable monitoring only if you want Pasteora to retain copied text. Pause it in
+Preferences when needed. Pasteora has no cloud service configured and makes no
+network requests for clipboard data. Inter is bundled with the app and loaded
+from local assets; no third-party font service is contacted at runtime. Inter is
+distributed under the SIL Open Font License, included with the font files.
 
-Supported types include:
+The SQLite database is stored in Electron's app-specific `userData` directory.
+On macOS and Linux, Pasteora restricts that directory to the current OS user and
+sets the database file permissions to owner-only where the OS supports POSIX
+permissions. Windows uses the permissions of Electron's user data directory.
+These controls limit access by other OS accounts; they do not encrypt the
+database. Anyone who can read the current user's files or an unencrypted disk
+may be able to read clipboard history. Use operating-system disk encryption to
+protect data at rest.
 
-```text
-text
-url
-email
-color
-json
-xml
-html
-markdown
-sql
-yaml
-csv
-code
-regex
-phone
-uuid
-ip
-base64
-number
-date
-```
+The Account page's optional display name and email are stored locally in the
+Electron renderer's local storage. They are not credentials and do not create
+an online account.
 
-Examples:
+### Exported backups
 
-```text
-https://example.com
-→ URL
-```
+Export creates a versioned JSON file containing readable clipboard text, saved
+snippets, and folders. The file is not encrypted. Keep it somewhere private and
+delete it when it is no longer needed. Pasteora currently supports export only;
+there is no import or restore flow yet.
 
-```text
-user@example.com
-→ Email
-```
+Local database files and standard Pasteora backup filenames are ignored by
+Git. Do not commit clipboard data or exported backups to source control.
 
-```text
-#FF5733
-→ Color
-```
+## Security model
 
-```json
-{
-  "name": "Pasteora"
-}
-```
+- The renderer runs with Node integration disabled, context isolation enabled,
+  and Electron sandboxing enabled.
+- A restrictive Content Security Policy is applied to the UI. Production pages
+  can connect only to their own origin; the development server's HMR socket is
+  allowed only during development.
+- New windows and navigation away from the app page are blocked.
+- IPC calls are accepted only from the app's main frame. Text inputs are bounded
+  in size before they reach clipboard/database operations.
+- Clipboard text is not written to application logs or included in clipboard
+  change event payloads.
 
-→ JSON
+These controls reduce exposure but do not replace keeping Pasteora and the OS
+up to date. The local database remains readable plaintext to processes that can
+access the user's files.
 
-```js
-const app = "Pasteora";
-```
+## Data model
 
-→ Code
+Pasteora uses SQLite through `better-sqlite3`. The database lives at
+`app.getPath("userData")/pasteora.db` and stores:
 
-Pasteora also supports content written in different languages, including:
+### Clipboard items
 
-```text
-English
-বাংলা
-العربية
-日本語
-中文
-한국어
-```
+`id`, `content`, `content_hash`, `type`, `is_pinned`, `copy_count`, `view_count`,
+`created_at`, `updated_at`, `last_copied_at`, `last_viewed_at`, and `deleted_at`.
 
-The original clipboard content is always preserved.
+### Snippet folders
 
----
+`id`, `name`, `description`, `sort_order`, `created_at`, `updated_at`, and
+`deleted_at`.
 
-## 🗄️ Database
+### Snippets
 
-Pasteora uses SQLite for local clipboard storage.
+`id`, `folder_id`, `title`, `content`, `content_hash`, `type`, `sort_order`,
+creation/update/copy/view timestamps and counts, and `deleted_at`.
 
-The database is stored in Electron's application data directory:
+Search uses SQLite `LIKE` queries. The default history is bounded, while the
+maximum can be raised to 5,000 items. The app currently loads history records
+from SQLite and limits the number of rendered cards at a time.
 
-```js
-const dbPath = path.join(
-  app.getPath("userData"),
-  "pasteora.db"
-);
-```
-
-The clipboard model tracks information such as:
+## Architecture
 
 ```text
-id
-content
-content_hash
-type
-language
-is_pinned
-copy_count
-view_count
-created_at
-updated_at
-last_copied_at
-last_viewed_at
-deleted_at
+React renderer
+    │ narrow contextBridge API
+    ▼
+preload.js ── IPC ── Electron main process
+                         ├── clipboard watcher / system tray
+                         └── SQLite database
 ```
 
-In future cloud synchronization can be added later without replacing the local storage system.
+The renderer does not access Node.js or the database directly. The Electron main
+process owns clipboard access, persistence, and native application behavior.
 
----
-
-## 🔄 Duplicate Detection
-
-Pasteora uses a content hash to identify previously copied content.
-
-For example:
-
-```text
-Copy "Hello Pasteora"
-        ↓
-copy_count = 1
-
-Copy "Hello Pasteora"
-        ↓
-copy_count = 2
-
-Copy "Hello Pasteora"
-        ↓
-copy_count = 3
-```
-
-Instead of creating multiple identical rows, Pasteora updates the existing clipboard item's statistics.
-
----
-
-## 🖥️ Architecture
-
-```text
-┌─────────────────────────────┐
-│        Pasteora App         │
-│                             │
-│  ┌───────────────────────┐  │
-│  │ React + Tailwind UI   │  │
-│  └───────────┬───────────┘  │
-│              │ IPC           │
-│  ┌───────────▼───────────┐  │
-│  │ Electron Main Process │  │
-│  └───────┬─────────┬─────┘  │
-│          │         │        │
-│     Clipboard    SQLite     │
-│      Watcher     Database   │
-│                             │
-└─────────────────────────────┘
-```
-
-Communication:
-
-```text
-React
-  ↓
-preload.js
-  ↓
-Electron IPC
-  ↓
-Main Process
-  ↓
-SQLite / Clipboard
-```
-
----
-
-## 📁 Project Structure
+## Project layout
 
 ```text
 pasteora/
-│
 ├── electron/
 │   ├── main.js
 │   ├── preload.js
 │   ├── database.js
 │   └── clipboardWatcher.js
-│
 ├── src/
 │   ├── components/
-│   │   ├── Sidebar.jsx
-│   │   ├── SearchBar.jsx
-│   │   ├── ClipboardCard.jsx
-│   │   ├── ClipboardDetails.jsx
-│   │   ├── NoResult.jsx
-│   │   ├── ConfirmModal.jsx
-│   │   └── PasteModal.jsx
-│   │
+│   ├── contexts/
 │   ├── lib/
-│   ├── utils/
-│   ├── App.jsx
-│   ├── index.css
-│   └── main.jsx
-│
+│   ├── pages/
+│   └── utils/
 ├── assets/
-│   ├── icon_big.png
-│   ├── icon.icns
-│   ├── icon.ico
-│   └── icon_tray.png
-│
-├── package.json
-└── README.md
+├── index.html
+├── vite.config.mjs
+└── package.json
 ```
 
----
+## Tech stack
 
-## 🛠️ Tech Stack
-
-| Technology | Purpose |
+| Technology | Use |
 |---|---|
-| Electron | Desktop application |
+| Electron | Desktop runtime and native integrations |
 | React | User interface |
 | Tailwind CSS | Styling |
-| Vite | Frontend development/build |
-| SQLite | Local database |
-| better-sqlite3 | SQLite integration |
-| Lucide React | Icons |
-| Ubuntu | UI font |
+| Vite | Development server and production build |
+| SQLite / `better-sqlite3` | Local persistence |
+| Lucide React | Interface icons |
+| Motion | UI transitions |
+| Inter | Locally bundled UI font |
 
----
-
-## 🚀 Development
+## Development
 
 Install dependencies:
 
@@ -268,162 +176,47 @@ Install dependencies:
 npm install
 ```
 
-Start the development application:
+Run the Vite development server with Electron:
 
 ```bash
 npm run dev
 ```
 
-Pasteora runs as an **Electron desktop application**, not as a normal browser application.
+Create a production UI build:
 
----
-
-## 🐛 Debugging
-
-During development, Electron DevTools can be opened using:
-
-### macOS
-
-```text
-⌘ + Option + I
+```bash
+npm run build
 ```
 
-### Windows / Linux
+Package a macOS DMG:
 
-```text
-Ctrl + Shift + I
+```bash
+npm run package:mac
 ```
 
-Main-process logs appear in the terminal:
+Pasteora is an Electron desktop application, not a regular browser app. In
+development, the renderer is served from `http://127.0.0.1:5173`; packaged builds
+load the local `dist/index.html` file.
 
-```js
-console.log("Clipboard watcher started");
-```
+## macOS tray paste permission
 
-React logs appear in Electron DevTools:
+When an item is selected from the tray, Pasteora copies its text and uses
+`osascript` to send Command+V to the previously active app. macOS may require
+Accessibility permission for Pasteora or `osascript` under **System Settings →
+Privacy & Security → Accessibility**. Without that permission, the text is still
+copied to the clipboard and can be pasted manually.
 
-```js
-console.log("New clipboard received:", clip);
-```
+## Current limitations
 
----
+- No online sign-in, cloud backup, or multi-device sync.
+- No encryption of the SQLite database or exported JSON files.
+- No import/restore flow for JSON backups.
+- Clipboard monitoring captures text only; images and files are not supported.
+- Search uses substring matching and is not backed by a full-text index.
+- A formal SQLite migration framework is not yet in place.
+- Global shortcuts, keyboard navigation, and advanced search are still future
+  work.
 
-## 🗃️ Local Database
+## License
 
-The SQLite database is created automatically when Pasteora starts.
-
-Typical location:
-
-```text
-Electron userData/
-└── pasteora.db
-```
-
-SQLite temporary files should not be committed:
-
-```gitignore
-*.db
-*.db-wal
-*.db-shm
-```
-
----
-
-## ☁️ Planned Sync
-
-Cloud synchronization is **not implemented yet**.
-
-The current architecture keeps SQLite as the local database so that a future sync service can upload/download clipboard data without changing the core application.
-
-On macOS, selecting a history item or snippet from Pasteora's tray menu copies it and sends the standard Command+V shortcut to the previously active app. macOS may require granting Pasteora or `osascript` access in **System Settings → Privacy & Security → Accessibility**. If that permission is unavailable, the selected content is still copied to the clipboard.
-
-A possible future backend is:
-
-```text
-Pasteora
-   ↓
-Local SQLite
-   ↓
-Sync Engine
-   ↓
-Cloud API
-   ↓
-Remote Database
-```
-
----
-
-# 📝 Future TODO
-
-### Clipboard
-
-- [ ] Global keyboard shortcut
-- [ ] Quick clipboard popup
-- [ ] Paste directly into active application
-- [ ] Better clipboard type detection
-- [ ] Language detection for code
-- [ ] Syntax highlighting
-- [ ] Image clipboard support
-- [ ] File clipboard support
-
-### Search
-
-- [ ] Full-text search
-- [ ] Advanced search
-- [ ] Search by type
-- [ ] Search by language
-- [ ] Search by date
-- [ ] Search by usage count
-
-### UI
-
-- [ ] Dark mode
-- [ ] Compact mode
-- [ ] Better keyboard navigation
-- [ ] Custom keyboard shortcuts
-- [ ] Improved tray menu
-- [ ] Custom themes
-
-### Database
-
-- [ ] Database migration system
-- [ ] Better indexing
-- [ ] Clipboard retention settings
-- [ ] Automatic cleanup
-- [ ] Soft delete / restore
-
-### Sync
-
-- [ ] User authentication
-- [ ] Cloud database
-- [ ] Upload clips
-- [ ] Download clips
-- [ ] Offline sync queue
-- [ ] Conflict resolution
-- [ ] Multi-device synchronization
-
-### Developer Features
-
-- [ ] JSON formatter
-- [ ] JSON minifier
-- [ ] Base64 encoder/decoder
-- [ ] URL encoder/decoder
-- [ ] Markdown preview
-- [ ] Color preview
-- [ ] QR code generation
-- [ ] Code formatting
-- [ ] Developer utility tools
-
----
-
-## 📄 License
-
-License: TBD
-
----
-
-## 📌 Project
-
-**Pasteora** is currently under active development.
-
-The goal is to build a fast, lightweight clipboard manager that makes frequently copied information easy to find, reuse, and eventually synchronize across devices.
+TBD.

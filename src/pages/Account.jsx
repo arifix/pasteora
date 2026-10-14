@@ -44,7 +44,13 @@ const Account = () => {
       const blob = new Blob(
         [
           JSON.stringify(
-            { exportedAt: new Date().toISOString(), clips, folders, snippets },
+            {
+              schemaVersion: 1,
+              exportedAt: new Date().toISOString(),
+              clips,
+              folders,
+              snippets,
+            },
             null,
             2,
           ),
@@ -56,7 +62,7 @@ const Account = () => {
       link.href = url;
       link.download = `pasteora-backup-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success("Backup exported");
     } catch {
       toast.error("Could not export Pasteora data");
@@ -152,6 +158,12 @@ const Account = () => {
             <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
               Data
             </h2>
+            <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-900">
+              Clipboard history is stored in a local SQLite database. Pasteora
+              restricts access to your OS account, but does not encrypt the
+              database itself. Disk encryption is controlled by your operating
+              system.
+            </p>
             <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4">
               <div>
                 <h3 className="text-sm font-medium text-slate-900">
@@ -159,7 +171,8 @@ const Account = () => {
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
                   Download clipboard history, folders, and saved snippets as
-                  JSON.
+                  JSON. The file contains readable clipboard text; store it
+                  carefully.
                 </p>
               </div>
               <button
