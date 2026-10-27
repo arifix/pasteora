@@ -34,7 +34,9 @@
     "mac": {
       "target": ["dmg"],
       "icon": "assets/icon_big.png",
-      "category": "public.app-category.utilities"
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "dmg": { "contents": [{ "x": 130, "y": 220 }, { "x": 410, "y": 220, "type": "link", "path": "/Applications" }] },
     "asarUnpack": ["**/*.node"],
@@ -43,7 +45,8 @@
       "enableNodeOptionsEnvironmentVariable": false,
       "enableNodeCliInspectArguments": false,
       "onlyLoadAppFromAsar": true,
-      "enableCookieEncryption": true
+      "enableCookieEncryption": true,
+      "resetAdHocDarwinSignature": true
     }
   }
 }
