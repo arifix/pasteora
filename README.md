@@ -12,17 +12,26 @@ installation.
 
 ## Features
 
-- Automatic text clipboard monitoring, which can be paused in Preferences.
+- Automatic text clipboard monitoring, which can be paused from the sidebar,
+  the tray menu, or Preferences.
+- Skips content that password managers mark as concealed or transient, and
+  (optionally, on by default) text that looks like a private key, API token,
+  or payment card number.
 - Local SQLite history with duplicate grouping, copy/view counts, and pinning.
-- Search and filters for clipboard history.
-- Saved snippets organized into folders.
+  Recently used items move to the top.
+- Search across full clip content, type filters, and keyboard navigation
+  (↑/↓ select, Enter copy, ⌘⌫ delete, ⌘F search, Esc close, ⌘1–⌘4 pages).
+- A global quick-open shortcut (⌘⇧V by default; configurable or off).
+- Saved snippets organized into folders; any history item can be saved as a
+  snippet, and snippets can be moved between folders.
 - Clipboard type detection for text, URLs, email, colors, JSON, XML, HTML,
-  Markdown, SQL, YAML, CSV, code, regex, phone numbers, UUIDs, IP addresses,
-  Base64, numbers, and dates.
+  Markdown, SQL, YAML, CSV, and code. URLs can be opened in the browser and
+  colors show a swatch.
 - System tray menus for recent history and snippets.
 - On macOS, selecting an item from the tray copies it and attempts Command+V in
   the previously active app.
-- JSON export of clipboard history, folders, and snippets.
+- JSON backup export and import (import merges and skips existing items).
+- Optional automatic expiry of unused history (1 day to 3 months).
 - Light, dark, and system appearance settings.
 
 Pasteora stores text as copied. Type detection only labels content; it does not
@@ -31,30 +40,41 @@ rewrite it. Images and files are not currently captured as history items.
 ## Clipboard capture and retention
 
 When monitoring is enabled, Pasteora checks the text clipboard about twice per
-second. It skips empty text, unchanged clipboard contents, and newly captured
-text larger than 2 MiB. The watcher stores content locally and updates the UI
+second. It skips empty text, unchanged clipboard contents, newly captured text
+larger than 2 MiB, pasteboard items marked with the `org.nspasteboard`
+concealed/transient/auto-generated types (used by 1Password, Bitwarden and other
+password managers), and, while **Skip passwords and secrets** is on, text that
+matches common credential formats. The watcher stores content locally and updates the UI
 when history changes. It does not send clipboard contents to a network service.
 
 Duplicate grouping is enabled by default. Copying matching text updates the
-existing record's counters instead of adding another row. History is limited by
+existing record's counters and moves it to the top instead of adding another
+row. History is limited by
 the **Maximum history** preference (500 items by default; options are 100, 500,
 1,000, and 5,000). Pinned items are retained when the app enforces the limit.
 Unpinned items beyond the limit are removed. If pinned items alone exceed the
 limit, the total can remain above it. Clearing history leaves pinned items in
-place.
+place; **Delete all clipboard history** on the Account page also removes pinned
+items. **Keep history for** removes unpinned items that have not been used
+within the chosen period.
 
-The history screen initially renders 100 items and offers a **Load older items**
-button for the rest. Search is local and covers the loaded history. Clipboard
-history is not currently encrypted by Pasteora.
+Deletion is permanent: rows are removed rather than flagged, SQLite
+`secure_delete` overwrites their content on disk, and the write-ahead log is
+checkpointed after bulk deletes.
+
+The history list receives a short preview of each item; the full text is loaded
+only for the details pane or when copying. The screen renders 100 items at a
+time and offers a **Load older items** button for the rest. Search runs in the
+main process over full clip content. Clipboard history is not currently
+encrypted by Pasteora.
 
 ## Privacy and local data
 
 Clipboard data can contain passwords, private messages, or work information.
 Enable monitoring only if you want Pasteora to retain copied text. Pause it in
 Preferences when needed. Pasteora has no cloud service configured and makes no
-network requests for clipboard data. Inter is bundled with the app and loaded
-from local assets; no third-party font service is contacted at runtime. Inter is
-distributed under the SIL Open Font License, included with the font files.
+network requests. The UI uses the operating system's own fonts, so no font
+service is contacted at runtime.
 
 The SQLite database is stored in Electron's app-specific `userData` directory.
 On macOS and Linux, Pasteora restricts that directory to the current OS user and
@@ -72,9 +92,13 @@ an online account.
 ### Exported backups
 
 Export creates a versioned JSON file containing readable clipboard text, saved
-snippets, and folders. The file is not encrypted. Keep it somewhere private and
-delete it when it is no longer needed. Pasteora currently supports export only;
-there is no import or restore flow yet.
+snippets, and folders. The main process writes it through a native save dialog
+with owner-only permissions. The file is not encrypted. Keep it somewhere
+private and delete it when it is no longer needed.
+
+Import merges a backup into the current library: clips whose content already
+exists are skipped, folders are matched by name, and duplicate snippets in a
+folder are skipped. Every imported field is validated and size-limited.
 
 Local database files and standard Pasteora backup filenames are ignored by
 Git. Do not commit clipboard data or exported backups to source control.
@@ -86,9 +110,16 @@ Git. Do not commit clipboard data or exported backups to source control.
 - A restrictive Content Security Policy is applied to the UI. Production pages
   can connect only to their own origin; the development server's HMR socket is
   allowed only during development.
-- New windows and navigation away from the app page are blocked.
-- IPC calls are accepted only from the app's main frame. Text inputs are bounded
-  in size before they reach clipboard/database operations.
+- New windows, webviews, and navigation away from the app page are blocked, and
+  all web permission requests (camera, notifications, etc.) are denied.
+- IPC calls are accepted only from the app's main frame. Record IDs, settings,
+  and text inputs are type-checked and size-bounded before they reach
+  clipboard or database operations. Copying is done by ID in the main process,
+  so the renderer never sends clipboard text back.
+- Only `http:` and `https:` links can be opened externally.
+- Preferences are stored in an owner-only file and re-validated when loaded.
+- Packaged builds disable the `RunAsNode`, `NODE_OPTIONS`, and inspector fuses
+  and only load app code from the ASAR archive.
 - Clipboard text is not written to application logs or included in clipboard
   change event payloads.
 
@@ -104,7 +135,9 @@ Pasteora uses SQLite through `better-sqlite3`. The database lives at
 ### Clipboard items
 
 `id`, `content`, `content_hash`, `type`, `is_pinned`, `copy_count`, `view_count`,
-`created_at`, `updated_at`, `last_copied_at`, `last_viewed_at`, and `deleted_at`.
+`created_at`, `updated_at`, `last_copied_at`, `last_viewed_at`, and `deleted_at`
+(kept for compatibility; earlier releases soft-deleted rows, and those rows are
+purged on startup).
 
 ### Snippet folders
 
@@ -116,9 +149,8 @@ Pasteora uses SQLite through `better-sqlite3`. The database lives at
 `id`, `folder_id`, `title`, `content`, `content_hash`, `type`, `sort_order`,
 creation/update/copy/view timestamps and counts, and `deleted_at`.
 
-Search uses SQLite `LIKE` queries. The default history is bounded, while the
-maximum can be raised to 5,000 items. The app currently loads history records
-from SQLite and limits the number of rendered cards at a time.
+Search uses SQLite `LIKE` queries with wildcards escaped. The default history is
+bounded, while the maximum can be raised to 5,000 items.
 
 ## Architecture
 
@@ -166,7 +198,6 @@ pasteora/
 | SQLite / `better-sqlite3` | Local persistence |
 | Lucide React | Interface icons |
 | Motion | UI transitions |
-| Inter | Locally bundled UI font |
 
 ## Development
 
@@ -210,12 +241,10 @@ copied to the clipboard and can be pasted manually.
 
 - No online sign-in, cloud backup, or multi-device sync.
 - No encryption of the SQLite database or exported JSON files.
-- No import/restore flow for JSON backups.
 - Clipboard monitoring captures text only; images and files are not supported.
 - Search uses substring matching and is not backed by a full-text index.
 - A formal SQLite migration framework is not yet in place.
-- Global shortcuts, keyboard navigation, and advanced search are still future
-  work.
+- Clipboard history cannot yet exclude specific source apps.
 
 ## License
 

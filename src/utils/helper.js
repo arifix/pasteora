@@ -4,11 +4,6 @@ export const truncate = (str, n) => {
   return single.slice(0, n) + "…";
 };
 
-export const lineCount = (str) => {
-  if (!str) return 0;
-  return str.split(/\r\n|\r|\n/).length;
-};
-
 export const formatRelativeTime = (ts) => {
   const diff = Date.now() - ts;
   const s = Math.floor(diff / 1000);
@@ -35,10 +30,41 @@ export const formatFullDate = (ts) => {
   });
 };
 
-export const formatBytes = (str) => {
-  const bytes = new Blob([str]).size;
-  if (bytes < 1024) return `${bytes} B`;
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+export const formatByteCount = (bytes) => {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
   const units = ["B", "KB", "MB", "GB"];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
+};
+
+// Errors thrown in the main process reach the renderer wrapped as
+// "Error invoking remote method '<channel>': Error: <message>".
+export const ipcErrorMessage = (error, fallback) => {
+  const message = String(error?.message ?? "")
+    .replace(/^Error invoking remote method '[^']+':\s*/, "")
+    .replace(/^(?:Type)?Error:\s*/, "");
+  return message || fallback;
+};
+
+export const isMac = () => window.pasteora?.platform === "darwin";
+
+export const modKey = () => (isMac() ? "⌘" : "Ctrl+");
+
+export const formatShortcut = (accelerator) => {
+  if (!accelerator) return "Off";
+  return accelerator
+    .split("+")
+    .map((part) => {
+      if (part === "CommandOrControl") return isMac() ? "⌘" : "Ctrl";
+      if (part === "Shift") return isMac() ? "⇧" : "Shift";
+      if (part === "Alt") return isMac() ? "⌥" : "Alt";
+      return part;
+    })
+    .join(isMac() ? "" : "+");
+};
+
+// Returns the value when the browser accepts it as a plain CSS color.
+export const cssColor = (value) => {
+  const color = String(value ?? "").trim();
+  return color.length <= 64 && CSS.supports("color", color) ? color : null;
 };

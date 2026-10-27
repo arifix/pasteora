@@ -1,11 +1,16 @@
 const {
   app,
   BrowserWindow,
+  dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   Tray,
   nativeImage,
+  nativeTheme,
   clipboard,
+  session,
+  shell,
 } = require("electron");
 
 const path = require("path");
@@ -24,14 +29,14 @@ if (!hasAppLock) {
 
 const {
   // Clips
-  addClip,
   getClips,
   getRecentClips,
   getClip,
+  getClipContent,
   deleteClip,
   deleteAllClips,
-  enforceClipLimit,
   cleanupDatabase,
+  checkpoint,
   togglePin,
   clearClips,
   getClipCountByType,
@@ -41,31 +46,30 @@ const {
 
   // Folders
   addFolder,
-  getFolder,
   getFolders,
-  renameFolder,
+  updateFolder,
   deleteFolder,
 
   // Snippets
   getSnippetsByFolder,
+  getSnippet,
   incrementSnippetCopyCount,
   addSnippet,
-  getSnippet,
   getAllSnippets,
-  searchSnippets,
   updateSnippet,
   deleteSnippet,
-  incrementSnippetViewCount,
-  updateSnippetOrder,
-  saveClipAsSnippet,
-  updateFolderDescription,
-  updateFolderOrder,
+
+  // Backup
+  exportBackup,
+  importBackup,
 } = require("./database");
 
 const {
   startClipboardWatcher,
   stopClipboardWatcher,
+  isClipboardWatcherRunning,
   setIgnoreDuplicates,
+  setSkipSensitive,
   setMaxHistory,
   setClipboardSnapshot,
 } = require("./clipboardWatcher");
@@ -77,17 +81,55 @@ const {
 let mainWindow = null;
 let tray = null;
 let databaseCleanupInterval = null;
+let registeredShortcut = null;
 const DATABASE_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
-const MAX_CLIPBOARD_WRITE_BYTES = 32 * 1024 * 1024;
+const MAX_IMPORT_FILE_BYTES = 256 * 1024 * 1024;
+const SHORTCUT_OPTIONS = [
+  "",
+  "CommandOrControl+Shift+V",
+  "CommandOrControl+Alt+V",
+  "CommandOrControl+Shift+Space",
+];
 const DEFAULT_SETTINGS = {
   launchAtStartup: false,
   showTray: true,
   clipboardMonitoring: true,
   ignoreDuplicates: true,
+  skipSensitive: true,
   maxHistory: 500,
+  historyRetentionDays: 0,
+  globalShortcut: "CommandOrControl+Shift+V",
+  appearance: "system",
+  copyOnClick: false,
+  notifications: true,
 };
 let appSettings = { ...DEFAULT_SETTINGS };
+
+// Settings arrive from the renderer and from preferences.json on disk. Coerce
+// each one to its supported type and range instead of trusting either source.
+function normalizeSetting(key, value) {
+  switch (key) {
+    case "maxHistory":
+      return Math.max(100, Math.min(5000, Math.round(Number(value) || 500)));
+    case "historyRetentionDays": {
+      const days = Number(value);
+      if ([0, 1, 7, 30, 90].includes(days)) return days;
+      throw new TypeError("Invalid history retention");
+    }
+    case "appearance": {
+      const appearance = String(value).toLowerCase();
+      if (["system", "light", "dark"].includes(appearance)) return appearance;
+      throw new TypeError("Invalid appearance");
+    }
+    case "globalShortcut":
+      if (SHORTCUT_OPTIONS.includes(value)) return value;
+      throw new TypeError("Invalid shortcut");
+    default:
+      if (typeof value === "boolean") return value;
+      throw new TypeError(`Invalid value for preference: ${key}`);
+  }
+}
 
 function saveSettings() {
   try {
@@ -104,22 +146,58 @@ function saveSettings() {
 }
 
 function loadSettings() {
+  let saved = {};
   try {
-    appSettings = {
-      ...DEFAULT_SETTINGS,
-      ...JSON.parse(
-        fs.readFileSync(
-          path.join(app.getPath("userData"), "preferences.json"),
-          "utf8",
-        ),
+    saved = JSON.parse(
+      fs.readFileSync(
+        path.join(app.getPath("userData"), "preferences.json"),
+        "utf8",
       ),
-    };
+    );
   } catch {
-    appSettings = { ...DEFAULT_SETTINGS };
+    saved = {};
   }
+  appSettings = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (saved && Object.hasOwn(saved, key)) {
+      try {
+        appSettings[key] = normalizeSetting(key, saved[key]);
+      } catch {
+        /* Keep the default for invalid stored values. */
+      }
+    }
+  }
+  nativeTheme.themeSource = appSettings.appearance;
   setIgnoreDuplicates(appSettings.ignoreDuplicates);
+  setSkipSensitive(appSettings.skipSensitive);
   setMaxHistory(appSettings.maxHistory);
-  cleanupDatabase(appSettings.maxHistory);
+  runCleanup();
+}
+
+function runCleanup() {
+  try {
+    if (cleanupDatabase(appSettings.maxHistory, appSettings.historyRetentionDays)) {
+      updateTrayMenu();
+      notifyClipsChanged();
+    }
+  } catch (error) {
+    console.error("Could not clean up database history:", error);
+  }
+}
+
+function getPublicSettings() {
+  const login = getLaunchAtStartupStatus();
+  return {
+    ...appSettings,
+    launchAtStartup: login.openAtLogin,
+    loginItemStatus: login.status,
+    loginAtLogin: login.openAtLogin,
+    globalShortcutActive: Boolean(registeredShortcut),
+  };
+}
+
+function notifySettingsChanged() {
+  sendToRenderer("settings:changed", getPublicSettings());
 }
 
 function escapePlist(value) {
@@ -237,6 +315,14 @@ function validateText(value, field, { optional = false, maxBytes = MAX_CONTENT_B
   return value;
 }
 
+// Record IDs are UUIDs generated by the database module.
+function validateId(value, field = "id") {
+  if (typeof value !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(value)) {
+    throw new TypeError(`Invalid ${field}`);
+  }
+  return value;
+}
+
 // ============================================================
 // Utility
 // ============================================================
@@ -260,6 +346,12 @@ function showMainWindow() {
   return win;
 }
 
+function sendToRenderer(channel, ...args) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, ...args);
+  }
+}
+
 function truncateText(text, maxLength = 80) {
   if (!text) {
     return "";
@@ -279,17 +371,16 @@ function truncateText(text, maxLength = 80) {
 
 function copyToClipboard(content) {
   if (!content) {
-    return;
+    return false;
   }
 
   clipboard.writeText(String(content));
   setClipboardSnapshot(String(content));
+  return true;
 }
 
 function pasteFromTray(content) {
-  if (!content) return;
-
-  copyToClipboard(content);
+  if (!copyToClipboard(content)) return;
 
   // The tray menu closes before this runs, returning focus to the app that
   // was active when the menu opened. Use the macOS paste shortcut there.
@@ -320,6 +411,56 @@ function navigateToPage(page) {
   else navigate();
 }
 
+function notifyClipsChanged() {
+  sendToRenderer("clips:changed");
+}
+
+function onClipCaptured(clip) {
+  updateTrayMenu();
+  if (clip.isNew) sendToRenderer("clipboard:new");
+  notifyClipsChanged();
+}
+
+function setClipboardMonitoring(enabled) {
+  appSettings.clipboardMonitoring = enabled;
+  if (enabled) startClipboardWatcher(onClipCaptured);
+  else stopClipboardWatcher();
+}
+
+// ============================================================
+// Global Shortcut
+// ============================================================
+
+function toggleFromShortcut() {
+  if (mainWindow && mainWindow.isVisible() && mainWindow.isFocused()) {
+    mainWindow.hide();
+    return;
+  }
+  const win = showMainWindow();
+  const focusSearch = () => win.webContents.send("app:focus-search");
+  if (win.webContents.isLoading())
+    win.webContents.once("did-finish-load", focusSearch);
+  else focusSearch();
+}
+
+function applyGlobalShortcut() {
+  if (registeredShortcut) {
+    globalShortcut.unregister(registeredShortcut);
+    registeredShortcut = null;
+  }
+  const accelerator = appSettings.globalShortcut;
+  if (!accelerator) return true;
+  try {
+    if (globalShortcut.register(accelerator, toggleFromShortcut)) {
+      registeredShortcut = accelerator;
+      return true;
+    }
+  } catch (error) {
+    console.error("Could not register global shortcut:", error);
+  }
+  return false;
+}
+
 // ============================================================
 // Tray Menu
 // ============================================================
@@ -339,13 +480,15 @@ function updateTrayMenu() {
     const group = clips.slice(offset, offset + 10);
     if (!group.length) break;
     historyItems.push({
-      label: `${offset + 1} - ${offset + 10}`,
+      label: `${offset + 1} - ${offset + group.length}`,
       submenu: group.map((clip) => ({
-        label: truncateText(clip.content, 50),
+        label: `${clip.is_pinned ? "📌 " : ""}${truncateText(clip.content, 50)}`,
         click: () => {
-          pasteFromTray(clip.content);
+          // Tray rows only carry a preview; paste the full stored content.
+          pasteFromTray(getClipContent(clip.id));
           try {
             incrementCopyCount(clip.id);
+            notifyClipsChanged();
           } catch (error) {
             console.error("Failed to update clip copy count:", error);
           }
@@ -399,18 +542,41 @@ function updateTrayMenu() {
   // ----------------------------------------------------------
 
   const contextMenu = Menu.buildFromTemplate([
+    { label: "Open Pasteora", click: () => navigateToPage("history") },
+    { type: "separator" },
     { label: "History", enabled: false },
     ...historyItems,
     { type: "separator" },
-    { label: "Snippet", enabled: false },
+    { label: "Snippets", enabled: false },
     ...(folderItems.length
       ? folderItems
       : [{ label: "No folders yet", enabled: false }]),
     { type: "separator" },
     {
-      label: "Clear History",
-      click: () => {
+      label: "Pause Clipboard Monitoring",
+      type: "checkbox",
+      checked: !appSettings.clipboardMonitoring,
+      click: (item) => {
+        setClipboardMonitoring(!item.checked);
+        saveSettings();
+        updateTrayMenu();
+        notifySettingsChanged();
+      },
+    },
+    {
+      label: "Clear History…",
+      click: async () => {
+        const { response } = await dialog.showMessageBox({
+          type: "warning",
+          buttons: ["Clear History", "Cancel"],
+          defaultId: 1,
+          cancelId: 1,
+          message: "Clear clipboard history?",
+          detail: "All unpinned items will be permanently removed. Pinned items are kept.",
+        });
+        if (response !== 0) return;
         clearClips();
+        checkpoint();
         updateTrayMenu();
         notifyClipsChanged();
       },
@@ -422,12 +588,6 @@ function updateTrayMenu() {
   ]);
 
   tray.setContextMenu(contextMenu);
-}
-
-function notifyClipsChanged() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("clips:changed");
-  }
 }
 
 // ============================================================
@@ -442,13 +602,21 @@ function createWindow({ show = true } = {}) {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    minWidth: 960,
+    minHeight: 600,
     show,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b1120" : "#f7f8fa",
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 18, y: 18 } }
+      : {}),
 
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webSecurity: true,
+      spellcheck: false,
       devTools: !app.isPackaged,
     },
 
@@ -495,9 +663,6 @@ function createWindow({ show = true } = {}) {
     }
   });
 
-  // Dev tools
-  // win.webContents.openDevTools();
-
   return win;
 }
 
@@ -526,93 +691,65 @@ function createTray() {
 // IPC - Clips
 // ============================================================
 
-handleIpc("clips:get", () => {
-  return getClips();
-});
-handleIpc("clipboard:write", (_, content) => {
-  const text = validateText(content, "clipboard text", {
-    maxBytes: MAX_CLIPBOARD_WRITE_BYTES,
-  });
-  clipboard.writeText(text);
-  setClipboardSnapshot(text);
-  return true;
-});
-handleIpc("clips:get-one", (_, id) => getClip(id));
+handleIpc("clips:get", () => getClips());
+handleIpc("clips:get-one", (_, id) => getClip(validateId(id)));
 handleIpc("clips:search", (_, query) =>
   searchClips(validateText(query, "search query", { optional: true, maxBytes: 1024 })),
 );
 
-handleIpc("clips:add", (_, content, type = "text") => {
-  validateText(content, "clip content");
-  const clip = addClip(content, type, appSettings.ignoreDuplicates);
-  enforceClipLimit(appSettings.maxHistory);
-
+// Copy by ID so the renderer never has to send clipboard text back to main.
+handleIpc("clips:copy", (_, id) => {
+  const content = getClipContent(validateId(id));
+  if (!copyToClipboard(content)) throw new Error("Clip not found");
+  const clip = incrementCopyCount(id);
   updateTrayMenu();
-
+  notifyClipsChanged();
   return clip;
 });
 
 handleIpc("clips:delete", (_, id) => {
-  const result = deleteClip(id);
-
+  const result = deleteClip(validateId(id));
   updateTrayMenu();
-
-  return result;
+  notifyClipsChanged();
+  return result.changes > 0;
 });
 
 handleIpc("clips:toggle-pin", (_, id) => {
-  const result = togglePin(id);
-
+  const result = togglePin(validateId(id));
   updateTrayMenu();
-
+  notifyClipsChanged();
   return result;
 });
 
 handleIpc("clips:clear", () => {
   const result = clearClips();
-
-  updateTrayMenu();
-
-  return result;
-});
-
-handleIpc("clips:type-count", () => {
-  return getClipCountByType();
-});
-
-handleIpc("clips:increase-copy-count", (_, id) => {
-  return incrementCopyCount(id);
-});
-handleIpc("clips:increase-view-count", (_, id) => incrementViewCount(id));
-handleIpc("clips:delete-all", () => {
-  const result = deleteAllClips();
+  checkpoint();
   updateTrayMenu();
   notifyClipsChanged();
-  return result;
+  return result.changes;
 });
-handleIpc("app:settings:get", () => {
-  const login = getLaunchAtStartupStatus();
-  return {
-    ...appSettings,
-    launchAtStartup: login.openAtLogin,
-    loginItemStatus: login.status,
-    loginAtLogin: login.openAtLogin,
-  };
+
+handleIpc("clips:delete-all", () => {
+  const result = deleteAllClips();
+  checkpoint();
+  updateTrayMenu();
+  notifyClipsChanged();
+  return result.changes;
 });
+
+handleIpc("clips:type-count", () => getClipCountByType());
+handleIpc("clips:increase-view-count", (_, id) => incrementViewCount(validateId(id)));
+
+// ============================================================
+// IPC - Settings
+// ============================================================
+
+handleIpc("app:settings:get", () => getPublicSettings());
 handleIpc("app:settings:set", (_, key, value) => {
-  if (!Object.hasOwn(DEFAULT_SETTINGS, key))
+  if (typeof key !== "string" || !Object.hasOwn(DEFAULT_SETTINGS, key))
     throw new Error("Unknown preference");
 
-  // IPC values come from the renderer. Normalize each supported type instead
-  // of allowing strings such as "false" to become truthy preferences.
-  const nextValue =
-    key === "maxHistory"
-      ? Math.max(100, Math.min(5000, Math.round(Number(value) || 500)))
-      : typeof value === "boolean"
-        ? value
-        : (() => {
-            throw new TypeError(`Invalid value for preference: ${key}`);
-          })();
+  const nextValue = normalizeSetting(key, value);
   const previousValue = appSettings[key];
   appSettings[key] = nextValue;
   let loginStatus = null;
@@ -632,15 +769,19 @@ handleIpc("app:settings:set", (_, key, value) => {
       throw error;
     }
   }
-  if (key === "clipboardMonitoring")
-    appSettings.clipboardMonitoring
-      ? startClipboardWatcher(mainWindow, updateTrayMenu)
-      : stopClipboardWatcher();
-  if (key === "ignoreDuplicates")
-    setIgnoreDuplicates(appSettings.ignoreDuplicates);
-  if (key === "maxHistory") {
-    setMaxHistory(appSettings.maxHistory);
-    cleanupDatabase(appSettings.maxHistory);
+  if (key === "clipboardMonitoring") {
+    setClipboardMonitoring(nextValue);
+    updateTrayMenu();
+  }
+  if (key === "ignoreDuplicates") setIgnoreDuplicates(nextValue);
+  if (key === "skipSensitive") setSkipSensitive(nextValue);
+  if (key === "maxHistory") setMaxHistory(nextValue);
+  if (key === "maxHistory" || key === "historyRetentionDays") runCleanup();
+  if (key === "appearance") nativeTheme.themeSource = nextValue;
+  if (key === "globalShortcut" && !applyGlobalShortcut()) {
+    appSettings[key] = previousValue;
+    applyGlobalShortcut();
+    throw new Error("The shortcut is already used by another app");
   }
   if (key === "showTray") {
     if (appSettings.showTray && !tray) createTray();
@@ -651,48 +792,44 @@ handleIpc("app:settings:set", (_, key, value) => {
   }
   saveSettings();
   return {
-    ...appSettings,
-    loginItemStatus: loginStatus?.status ?? null,
-    loginAtLogin: loginStatus?.openAtLogin ?? appSettings.launchAtStartup,
+    ...getPublicSettings(),
+    loginItemStatus: loginStatus?.status ?? getLaunchAtStartupStatus().status,
   };
+});
+
+// Only web links can be opened; other schemes (file:, custom app handlers)
+// could launch local programs.
+handleIpc("app:open-external", (_, value) => {
+  const url = new URL(validateText(value, "URL", { maxBytes: 4096 }).trim());
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Unsupported link");
+  return shell.openExternal(url.href);
 });
 
 // ============================================================
 // IPC - Folders
 // ============================================================
 
+handleIpc("folders:get", () => getFolders());
+
 handleIpc("folders:add", (_, name, description = null) => {
   validateText(name, "folder name", { maxBytes: 512 });
   validateText(description, "folder description", { optional: true, maxBytes: 4096 });
   const folder = addFolder(name, description);
-
   updateTrayMenu();
-
   return folder;
 });
 
-handleIpc("folders:get-one", (_, id) => {
-  return getFolder(id);
-});
-
-handleIpc("folders:get", () => {
-  return getFolders();
-});
-
-handleIpc("folders:rename", (_, id, newName) => {
-  validateText(newName, "folder name", { maxBytes: 512 });
-  const folder = renameFolder(id, newName);
-
+handleIpc("folders:update", (_, id, name, description = null) => {
+  validateText(name, "folder name", { maxBytes: 512 });
+  validateText(description, "folder description", { optional: true, maxBytes: 4096 });
+  const folder = updateFolder(validateId(id), name, description);
   updateTrayMenu();
-
   return folder;
 });
 
 handleIpc("folders:delete", (_, id) => {
-  const result = deleteFolder(id);
-
+  const result = deleteFolder(validateId(id));
   updateTrayMenu();
-
   return result;
 });
 
@@ -700,64 +837,102 @@ handleIpc("folders:delete", (_, id) => {
 // IPC - Snippets
 // ============================================================
 
-handleIpc("folders:update-description", (_, id, description) =>
-  updateFolderDescription(
-    id,
-    validateText(description, "folder description", { optional: true, maxBytes: 4096 }),
-  ),
-);
-handleIpc("folders:update-order", (_, id, order) => {
-  const result = updateFolderOrder(id, order);
-  updateTrayMenu();
-  return result;
-});
-handleIpc("snippets:add", (_, folderId, title, content, type) => {
-  validateText(title, "snippet title", { maxBytes: 512 });
-  validateText(content, "snippet content");
-  const result = addSnippet(folderId, title, content, type);
-  updateTrayMenu();
-  return result;
-});
-handleIpc("snippets:get-one", (_, id) => getSnippet(id));
 handleIpc("snippets:get-all", () => getAllSnippets());
-handleIpc("snippets:search", (_, query, folderId) =>
-  searchSnippets(
-    validateText(query, "search query", { optional: true, maxBytes: 1024 }),
-    folderId,
-  ),
-);
-handleIpc("snippets:update", (_, id, title, content, type) => {
+
+handleIpc("snippets:add", (_, folderId, title, content) => {
   validateText(title, "snippet title", { maxBytes: 512 });
   validateText(content, "snippet content");
-  const result = updateSnippet(id, title, content, type);
+  const result = addSnippet(validateId(folderId, "folder"), title, content, "text");
   updateTrayMenu();
   return result;
 });
+
+handleIpc("snippets:update", (_, id, title, content, folderId = null) => {
+  validateText(title, "snippet title", { maxBytes: 512 });
+  validateText(content, "snippet content");
+  const existing = getSnippet(validateId(id));
+  const result = updateSnippet(
+    id,
+    title,
+    content,
+    existing?.type,
+    folderId === null ? null : validateId(folderId, "folder"),
+  );
+  updateTrayMenu();
+  return result;
+});
+
 handleIpc("snippets:delete", (_, id) => {
-  const result = deleteSnippet(id);
-  updateTrayMenu();
-  return result;
-});
-handleIpc("snippets:increase-view-count", (_, id) =>
-  incrementSnippetViewCount(id),
-);
-handleIpc("snippets:update-order", (_, id, order) => {
-  const result = updateSnippetOrder(id, order);
-  updateTrayMenu();
-  return result;
-});
-handleIpc("snippets:save-clip", (_, clipId, folderId, title) => {
-  const result = saveClipAsSnippet(clipId, folderId, title);
+  const result = deleteSnippet(validateId(id));
   updateTrayMenu();
   return result;
 });
 
-handleIpc("snippets:get-by-folder", (_, folderId) => {
-  return getSnippetsByFolder(folderId);
-});
-
-handleIpc("snippets:increase-copy-count", (_, id) => {
+handleIpc("snippets:copy", (_, id) => {
+  const snippet = getSnippet(validateId(id));
+  if (!snippet || !copyToClipboard(snippet.content)) throw new Error("Snippet not found");
   return incrementSnippetCopyCount(id);
+});
+
+// ============================================================
+// IPC - Backup
+// ============================================================
+
+handleIpc("data:export", async () => {
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: "Export Pasteora Backup",
+    defaultPath: path.join(
+      app.getPath("downloads"),
+      `pasteora-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    ),
+    filters: [{ name: "Pasteora Backup", extensions: ["json"] }],
+  });
+  if (canceled || !filePath) return { canceled: true };
+
+  const backup = exportBackup();
+  // The backup holds readable clipboard text; keep it private to this user.
+  fs.writeFileSync(filePath, JSON.stringify(backup, null, 2), { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(filePath, 0o600);
+  return {
+    canceled: false,
+    clips: backup.clips.length,
+    folders: backup.folders.length,
+    snippets: backup.snippets.length,
+  };
+});
+
+handleIpc("data:import", async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: "Import Pasteora Backup",
+    properties: ["openFile"],
+    filters: [{ name: "Pasteora Backup", extensions: ["json"] }],
+  });
+  if (canceled || !filePaths?.length) return { canceled: true };
+
+  const filePath = filePaths[0];
+  if (fs.statSync(filePath).size > MAX_IMPORT_FILE_BYTES)
+    throw new Error("The backup file is too large");
+
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    throw new Error("The file is not valid JSON");
+  }
+  const result = importBackup(data);
+  runCleanup();
+  updateTrayMenu();
+  notifyClipsChanged();
+  return { canceled: false, ...result };
+});
+
+// ============================================================
+// Security Hardening
+// ============================================================
+
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
 });
 
 // ============================================================
@@ -766,14 +941,15 @@ handleIpc("snippets:increase-copy-count", (_, id) => {
 
 app.whenReady().then(() => {
   if (!hasAppLock) return;
+
+  // The UI needs no camera, microphone, notifications, or other web permissions.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
+    callback(false),
+  );
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
   loadSettings();
-  databaseCleanupInterval = setInterval(() => {
-    try {
-      cleanupDatabase(appSettings.maxHistory);
-    } catch (error) {
-      console.error("Could not clean up database history:", error);
-    }
-  }, DATABASE_CLEANUP_INTERVAL_MS);
+  databaseCleanupInterval = setInterval(runCleanup, DATABASE_CLEANUP_INTERVAL_MS);
   try {
     if (
       appSettings.launchAtStartup &&
@@ -793,12 +969,21 @@ app.whenReady().then(() => {
   }
   const launchedAtLogin =
     wasOpenedAtLogin || process.argv.includes("--pasteora-startup-hidden");
-  const win = createWindow({ show: !launchedAtLogin });
+  createWindow({ show: !launchedAtLogin });
 
   if (appSettings.showTray) createTray();
 
+  applyGlobalShortcut();
+
   // Start clipboard watcher
-  if (appSettings.clipboardMonitoring) startClipboardWatcher(win, updateTrayMenu);
+  if (appSettings.clipboardMonitoring) setClipboardMonitoring(true);
+
+  nativeTheme.on("updated", () => {
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.setBackgroundColor(
+        nativeTheme.shouldUseDarkColors ? "#0b1120" : "#f7f8fa",
+      );
+  });
 
   // macOS
   app.on("activate", () => {
@@ -817,7 +1002,9 @@ app.whenReady().then(() => {
 app.on("before-quit", () => {
   app.isQuitting = true;
 
-  stopClipboardWatcher();
+  if (isClipboardWatcherRunning()) stopClipboardWatcher();
+  globalShortcut.unregisterAll();
+  checkpoint();
 
   if (databaseCleanupInterval) {
     clearInterval(databaseCleanupInterval);

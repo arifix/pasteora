@@ -31,14 +31,47 @@ if (process.platform !== "win32") {
 
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
+// Overwrite deleted content on disk so removed clips cannot be recovered from
+// free pages of the database file.
+db.pragma("secure_delete = ON");
 
 // Helpers
+const CLIP_TYPES = new Set([
+  "text",
+  "url",
+  "code",
+  "json",
+  "email",
+  "color",
+  "xml",
+  "html",
+  "markdown",
+  "sql",
+  "yaml",
+  "csv",
+]);
+const PREVIEW_CHARS = 400;
+const MAX_IMPORT_CONTENT_BYTES = 2 * 1024 * 1024;
+
 function generateId() {
   return crypto.randomUUID();
 }
 
 function generateContentHash(content) {
   return crypto.createHash("sha256").update(content).digest("hex");
+}
+
+function normalizeType(type) {
+  return CLIP_TYPES.has(type) ? type : "text";
+}
+
+// Escape LIKE wildcards so a search for "50%" or "a_b" matches literally.
+function likeTerm(searchTerm) {
+  return `%${searchTerm.trim().replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+function isUniqueViolation(error) {
+  return error?.code === "SQLITE_CONSTRAINT_UNIQUE";
 }
 
 // Tables
@@ -58,13 +91,13 @@ db.exec(`
     deleted_at TEXT
   );
 
-  CREATE INDEX IF NOT EXISTS idx_clips_content_hash ON clips(content_hash);
   CREATE INDEX IF NOT EXISTS idx_clips_created_at ON clips(created_at);
   CREATE INDEX IF NOT EXISTS idx_clips_updated_at ON clips(updated_at);
   CREATE INDEX IF NOT EXISTS idx_clips_last_copied_at ON clips(last_copied_at);
   CREATE INDEX IF NOT EXISTS idx_clips_pinned ON clips(is_pinned);
   CREATE INDEX IF NOT EXISTS idx_clips_type ON clips(type);
   CREATE INDEX IF NOT EXISTS idx_clips_deleted_at  ON clips(deleted_at);
+  CREATE INDEX IF NOT EXISTS idx_clips_last_used ON clips(is_pinned, COALESCE(last_copied_at, created_at));
 
   CREATE TABLE IF NOT EXISTS snippet_folders (
     id TEXT PRIMARY KEY,
@@ -116,22 +149,43 @@ db.exec(
   "DROP INDEX IF EXISTS idx_clips_content_hash; CREATE INDEX idx_clips_content_hash ON clips(content_hash);",
 );
 
+// History rows carry a bounded preview instead of the full content, so large
+// histories do not push megabytes of text over IPC on every refresh. The full
+// content is fetched on demand with getClip().
+const CLIP_LIST_COLUMNS = `
+  id,
+  substr(content, 1, ${PREVIEW_CHARS}) AS preview,
+  length(content) > ${PREVIEW_CHARS} AS is_truncated,
+  length(CAST(content AS BLOB)) AS size_bytes,
+  length(content) - length(replace(content, char(10), '')) + 1 AS line_count,
+  type,
+  is_pinned,
+  copy_count,
+  view_count,
+  created_at,
+  updated_at,
+  last_copied_at,
+  last_viewed_at,
+  COALESCE(last_copied_at, created_at) AS last_used_at
+`;
+const CLIP_LIST_ORDER = "is_pinned DESC, COALESCE(last_copied_at, created_at) DESC";
+
 // CLIPS
 function addClip(content, type = "text", ignoreDuplicates = true) {
   if (!content || !content.trim()) {
     return null;
   }
 
-  const cleanContent = content;
-  const contentHash = generateContentHash(cleanContent);
+  const contentHash = generateContentHash(content);
   const now = new Date().toISOString();
+  const clipType = normalizeType(type);
 
   const existing =
     ignoreDuplicates &&
     db
       .prepare(
         `
-      SELECT *
+      SELECT id
       FROM clips
       WHERE content_hash = ?
         AND deleted_at IS NULL
@@ -151,9 +205,9 @@ function addClip(content, type = "text", ignoreDuplicates = true) {
         type = ?
       WHERE id = ?
     `,
-    ).run(now, now, type, existing.id);
+    ).run(now, now, clipType, existing.id);
 
-    return getClip(existing.id);
+    return { ...getClip(existing.id), isNew: false };
   }
 
   const id = generateId();
@@ -178,32 +232,18 @@ function addClip(content, type = "text", ignoreDuplicates = true) {
       ?, ?, ?, ?, 0, 1, 0, ?, ?, ?, NULL, NULL
     )
   `,
-  ).run(id, cleanContent, contentHash, type, now, now, now);
+  ).run(id, content, contentHash, clipType, now, now, now);
 
-  return getClip(id);
+  return { ...getClip(id), isNew: true };
 }
 
 function getClips() {
   return db
     .prepare(
-      `
-      SELECT
-        id,
-        content,
-        type,
-        is_pinned,
-        copy_count,
-        view_count,
-        created_at,
-        updated_at,
-        last_copied_at,
-        last_viewed_at
-      FROM clips
-      WHERE deleted_at IS NULL
-      ORDER BY
-        is_pinned DESC,
-        created_at DESC
-    `,
+      `SELECT ${CLIP_LIST_COLUMNS}
+       FROM clips
+       WHERE deleted_at IS NULL
+       ORDER BY ${CLIP_LIST_ORDER}`,
     )
     .all();
 }
@@ -212,10 +252,10 @@ function getRecentClips(limit = 100) {
   const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit) || 100)));
   return db
     .prepare(
-      `SELECT id, content, type, is_pinned, copy_count, created_at
+      `SELECT id, substr(content, 1, 200) AS content, type, is_pinned
        FROM clips
        WHERE deleted_at IS NULL
-       ORDER BY is_pinned DESC, created_at DESC
+       ORDER BY ${CLIP_LIST_ORDER}
        LIMIT ?`,
     )
     .all(safeLimit);
@@ -225,7 +265,7 @@ function getClip(id) {
   return db
     .prepare(
       `
-      SELECT *
+      SELECT *, COALESCE(last_copied_at, created_at) AS last_used_at
       FROM clips
       WHERE id = ?
         AND deleted_at IS NULL
@@ -234,54 +274,22 @@ function getClip(id) {
     .get(id);
 }
 
-function deleteClip(id) {
-  const now = new Date().toISOString();
-
+function getClipContent(id) {
   return db
-    .prepare(
-      `
-      UPDATE clips
-      SET
-        deleted_at = ?,
-        updated_at = ?
-      WHERE id = ?
-        AND deleted_at IS NULL
-    `,
-    )
-    .run(now, now, id);
+    .prepare("SELECT content FROM clips WHERE id = ? AND deleted_at IS NULL")
+    .get(id)?.content;
+}
+
+function deleteClip(id) {
+  return db.prepare("DELETE FROM clips WHERE id = ?").run(id);
 }
 
 function deleteAllClips() {
-  const now = new Date().toISOString();
-
-  return db
-    .prepare(
-      `
-      UPDATE clips
-      SET
-        deleted_at = ?,
-        updated_at = ?
-      WHERE deleted_at IS NULL
-    `,
-    )
-    .run(now, now);
+  return db.prepare("DELETE FROM clips").run();
 }
 
 function clearClips() {
-  const now = new Date().toISOString();
-
-  return db
-    .prepare(
-      `
-      UPDATE clips
-      SET
-        deleted_at = ?,
-        updated_at = ?
-      WHERE is_pinned = 0
-        AND deleted_at IS NULL
-    `,
-    )
-    .run(now, now);
+  return db.prepare("DELETE FROM clips WHERE is_pinned = 0").run();
 }
 
 function enforceClipLimit(limit) {
@@ -291,25 +299,66 @@ function enforceClipLimit(limit) {
       .prepare("SELECT COUNT(*) AS count FROM clips WHERE deleted_at IS NULL")
       .get().count - max;
   if (excess <= 0) return 0;
-  const now = new Date().toISOString();
   return db
     .prepare(
-      `UPDATE clips SET deleted_at = ?, updated_at = ? WHERE id IN (
-    SELECT id FROM clips WHERE deleted_at IS NULL AND is_pinned = 0 ORDER BY created_at ASC, rowid ASC LIMIT ?
+      `DELETE FROM clips WHERE id IN (
+    SELECT id FROM clips
+    WHERE deleted_at IS NULL AND is_pinned = 0
+    ORDER BY COALESCE(last_copied_at, created_at) ASC, rowid ASC
+    LIMIT ?
   )`,
     )
-    .run(now, now, excess).changes;
+    .run(excess).changes;
 }
 
-// Keep the configured limits enforced and permanently remove rows that were
-// already soft-deleted by the history limit enforcement above.
-function cleanupDatabase(maxHistory) {
+// Remove unpinned clips that have not been used within the retention window.
+// A retention of 0 days keeps history until the item limit removes it.
+function pruneExpiredClips(retentionDays) {
+  const days = Number(retentionDays);
+  if (!Number.isFinite(days) || days <= 0) return 0;
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  return db
+    .prepare(
+      `DELETE FROM clips
+       WHERE is_pinned = 0
+         AND COALESCE(last_copied_at, created_at) < ?`,
+    )
+    .run(cutoff).changes;
+}
+
+// Keep the configured limits enforced and permanently remove rows that older
+// releases soft-deleted instead of removing.
+function cleanupDatabase(maxHistory, retentionDays = 0) {
   const cleanup = db.transaction(() => {
-    enforceClipLimit(maxHistory);
-    db.prepare("DELETE FROM clips WHERE deleted_at IS NOT NULL").run();
+    let changes = enforceClipLimit(maxHistory);
+    changes += pruneExpiredClips(retentionDays);
+    changes += db.prepare("DELETE FROM clips WHERE deleted_at IS NOT NULL").run().changes;
+    changes += db
+      .prepare(
+        `DELETE FROM snippets_items
+         WHERE deleted_at IS NOT NULL
+           OR folder_id IN (SELECT id FROM snippet_folders WHERE deleted_at IS NOT NULL)`,
+      )
+      .run().changes;
+    changes += db
+      .prepare("DELETE FROM snippet_folders WHERE deleted_at IS NOT NULL")
+      .run().changes;
+    return changes;
   });
 
-  return cleanup();
+  const changes = cleanup();
+  if (changes > 0) checkpoint();
+  return changes;
+}
+
+// Fold the write-ahead log back into the database so deleted clipboard text
+// does not linger in the -wal file.
+function checkpoint() {
+  try {
+    db.pragma("wal_checkpoint(TRUNCATE)");
+  } catch (error) {
+    console.warn("Could not checkpoint database:", error.message);
+  }
 }
 
 function togglePin(id) {
@@ -373,31 +422,15 @@ function searchClips(searchTerm) {
     return getClips();
   }
 
-  const term = `%${searchTerm.trim()}%`;
-
   return db
     .prepare(
-      `
-      SELECT
-        id,
-        content,
-        type,
-        is_pinned,
-        copy_count,
-        view_count,
-        created_at,
-        updated_at,
-        last_copied_at,
-        last_viewed_at
-      FROM clips
-      WHERE deleted_at IS NULL
-        AND content LIKE ?
-      ORDER BY
-        is_pinned DESC,
-        created_at DESC
-    `,
+      `SELECT ${CLIP_LIST_COLUMNS}
+       FROM clips
+       WHERE deleted_at IS NULL
+         AND content LIKE ? ESCAPE '\\'
+       ORDER BY ${CLIP_LIST_ORDER}`,
     )
-    .all(term);
+    .all(likeTerm(searchTerm));
 }
 
 function getClipCountByType() {
@@ -409,27 +442,17 @@ function getClipCountByType() {
         COUNT(*) AS count
       FROM clips
       WHERE deleted_at IS NULL
-        AND is_pinned = 0
       GROUP BY type
     `,
     )
     .all();
 
-  const pinned = db
+  const totals = db
     .prepare(
       `
-      SELECT COUNT(*) AS count
-      FROM clips
-      WHERE deleted_at IS NULL
-        AND is_pinned = 1
-    `,
-    )
-    .get();
-
-  const total = db
-    .prepare(
-      `
-      SELECT COUNT(*) AS count
+      SELECT
+        COUNT(*) AS total,
+        COALESCE(SUM(is_pinned), 0) AS pinned
       FROM clips
       WHERE deleted_at IS NULL
     `,
@@ -437,8 +460,8 @@ function getClipCountByType() {
     .get();
 
   const counts = {
-    all: total.count,
-    pinned: pinned.count,
+    all: totals.total,
+    pinned: totals.pinned,
   };
 
   for (const row of rows) {
@@ -459,20 +482,25 @@ function addFolder(name, description = null) {
   const id = generateId();
   const now = new Date().toISOString();
 
-  db.prepare(
-    `
-    INSERT INTO snippet_folders (
-      id,
-      name,
-      description,
-      sort_order,
-      created_at,
-      updated_at,
-      deleted_at
-    )
-    VALUES (?, ?, ?, 0, ?, ?, NULL)
-  `,
-  ).run(id, cleanName, description, now, now);
+  try {
+    db.prepare(
+      `
+      INSERT INTO snippet_folders (
+        id,
+        name,
+        description,
+        sort_order,
+        created_at,
+        updated_at,
+        deleted_at
+      )
+      VALUES (?, ?, ?, 0, ?, ?, NULL)
+    `,
+    ).run(id, cleanName, description?.trim() || null, now, now);
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new Error("A folder with this name already exists");
+    throw error;
+  }
 
   return getFolder(id);
 }
@@ -527,8 +555,10 @@ function getFolder(id) {
     .get(id);
 }
 
-function renameFolder(id, newName) {
-  const cleanName = newName?.trim();
+// Update a folder's name and description together so a failed rename does not
+// leave a half-applied edit behind.
+function updateFolder(id, name, description) {
+  const cleanName = name?.trim();
 
   if (!cleanName) {
     return null;
@@ -536,83 +566,29 @@ function renameFolder(id, newName) {
 
   const now = new Date().toISOString();
 
-  db.prepare(
-    `
-    UPDATE snippet_folders
-    SET
-      name = ?,
-      updated_at = ?
-    WHERE id = ?
-      AND deleted_at IS NULL
-  `,
-  ).run(cleanName, now, id);
-
-  return getFolder(id);
-}
-
-function updateFolderDescription(id, description) {
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `
-    UPDATE snippet_folders
-    SET
-      description = ?,
-      updated_at = ?
-    WHERE id = ?
-      AND deleted_at IS NULL
-  `,
-  ).run(description || null, now, id);
-
-  return getFolder(id);
-}
-
-function updateFolderOrder(id, sortOrder) {
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `
-    UPDATE snippet_folders
-    SET
-      sort_order = ?,
-      updated_at = ?
-    WHERE id = ?
-      AND deleted_at IS NULL
-  `,
-  ).run(sortOrder, now, id);
+  try {
+    db.prepare(
+      `
+      UPDATE snippet_folders
+      SET
+        name = ?,
+        description = ?,
+        updated_at = ?
+      WHERE id = ?
+        AND deleted_at IS NULL
+    `,
+    ).run(cleanName, description?.trim() || null, now, id);
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new Error("A folder with this name already exists");
+    throw error;
+  }
 
   return getFolder(id);
 }
 
 function deleteFolder(id) {
-  const now = new Date().toISOString();
-
-  const transaction = db.transaction(() => {
-    db.prepare(
-      `
-      UPDATE snippets_items
-      SET
-        deleted_at = ?,
-        updated_at = ?
-      WHERE folder_id = ?
-        AND deleted_at IS NULL
-    `,
-    ).run(now, now, id);
-
-    db.prepare(
-      `
-      UPDATE snippet_folders
-      SET
-        deleted_at = ?,
-        updated_at = ?
-      WHERE id = ?
-        AND deleted_at IS NULL
-    `,
-    ).run(now, now, id);
-  });
-
-  transaction();
-
+  // Snippets inside the folder are removed by the ON DELETE CASCADE.
+  db.prepare("DELETE FROM snippet_folders WHERE id = ?").run(id);
   return true;
 }
 
@@ -623,9 +599,8 @@ function addSnippet(folderId, title, content, type = "text") {
   }
 
   const cleanTitle = title?.trim();
-  const cleanContent = content;
 
-  if (!cleanTitle || !cleanContent?.trim()) {
+  if (!cleanTitle || !content?.trim()) {
     return null;
   }
 
@@ -635,33 +610,39 @@ function addSnippet(folderId, title, content, type = "text") {
     throw new Error("Folder not found");
   }
 
-  const contentHash = generateContentHash(cleanContent);
+  const contentHash = generateContentHash(content);
   const id = generateId();
   const now = new Date().toISOString();
 
-  db.prepare(
-    `
-    INSERT INTO snippets_items (
-      id,
-      folder_id,
-      title,
-      content,
-      content_hash,
-      type,
-      sort_order,
-      created_at,
-      updated_at,
-      last_copied_at,
-      copy_count,
-      last_viewed_at,
-      view_count,
-      deleted_at
-    )
-    VALUES (
-      ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, 0, NULL, 0, NULL
-    )
-  `,
-  ).run(id, folderId, cleanTitle, cleanContent, contentHash, type, now, now);
+  try {
+    db.prepare(
+      `
+      INSERT INTO snippets_items (
+        id,
+        folder_id,
+        title,
+        content,
+        content_hash,
+        type,
+        sort_order,
+        created_at,
+        updated_at,
+        last_copied_at,
+        copy_count,
+        last_viewed_at,
+        view_count,
+        deleted_at
+      )
+      VALUES (
+        ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, 0, NULL, 0, NULL
+      )
+    `,
+    ).run(id, folderId, cleanTitle, content, contentHash, normalizeType(type), now, now);
+  } catch (error) {
+    if (isUniqueViolation(error))
+      throw new Error("This folder already has a snippet with the same content");
+    throw error;
+  }
 
   return getSnippet(id);
 }
@@ -685,45 +666,18 @@ function getSnippet(id) {
 }
 
 function getSnippetsByFolder(folderId, limit = null) {
-  if (Number.isFinite(Number(limit)) && limit !== null) {
-    const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit))));
-    return db
-      .prepare(
-        `SELECT id, folder_id, title, content, type, sort_order, created_at,
-                updated_at, last_copied_at, copy_count, last_viewed_at, view_count
-         FROM snippets_items
-         WHERE folder_id = ? AND deleted_at IS NULL
-         ORDER BY sort_order ASC, created_at DESC
-         LIMIT ?`,
-      )
-      .all(folderId, safeLimit);
-  }
+  const safeLimit =
+    limit === null ? -1 : Math.max(1, Math.min(100, Math.floor(Number(limit) || 1)));
   return db
     .prepare(
-      `
-      SELECT
-        id,
-        folder_id,
-        title,
-        content,
-        content_hash,
-        type,
-        sort_order,
-        created_at,
-        updated_at,
-        last_copied_at,
-        copy_count,
-        last_viewed_at,
-        view_count
-      FROM snippets_items
-      WHERE folder_id = ?
-        AND deleted_at IS NULL
-      ORDER BY
-        sort_order ASC,
-        created_at DESC
-    `,
+      `SELECT id, folder_id, title, content, type, sort_order, created_at,
+              updated_at, last_copied_at, copy_count, last_viewed_at, view_count
+       FROM snippets_items
+       WHERE folder_id = ? AND deleted_at IS NULL
+       ORDER BY sort_order ASC, created_at DESC
+       LIMIT ?`,
     )
-    .all(folderId);
+    .all(folderId, safeLimit);
 }
 
 function getAllSnippets() {
@@ -746,70 +700,7 @@ function getAllSnippets() {
     .all();
 }
 
-function searchSnippets(searchTerm, folderId = null) {
-  if (!searchTerm || !searchTerm.trim()) {
-    return folderId ? getSnippetsByFolder(folderId) : getAllSnippets();
-  }
-
-  const term = `%${searchTerm.trim()}%`;
-
-  if (folderId) {
-    return db
-      .prepare(
-        `
-        SELECT
-          id,
-          folder_id,
-          title,
-          content,
-          content_hash,
-          type,
-          sort_order,
-          created_at,
-          updated_at,
-          last_copied_at,
-          copy_count,
-          last_viewed_at,
-          view_count
-        FROM snippets_items
-        WHERE folder_id = ?
-          AND deleted_at IS NULL
-          AND (
-            title LIKE ?
-            OR content LIKE ?
-          )
-        ORDER BY
-          sort_order ASC,
-          created_at DESC
-      `,
-      )
-      .all(folderId, term, term);
-  }
-
-  return db
-    .prepare(
-      `
-      SELECT
-        s.*,
-        f.name AS folder_name
-      FROM snippets_items s
-      INNER JOIN snippet_folders f
-        ON f.id = s.folder_id
-      WHERE s.deleted_at IS NULL
-        AND f.deleted_at IS NULL
-        AND (
-          s.title LIKE ?
-          OR s.content LIKE ?
-        )
-      ORDER BY
-        s.sort_order ASC,
-        s.created_at DESC
-    `,
-    )
-    .all(term, term);
-}
-
-function updateSnippet(id, title, content, type) {
+function updateSnippet(id, title, content, type, folderId = null) {
   const existing = getSnippet(id);
 
   if (!existing) {
@@ -822,40 +713,40 @@ function updateSnippet(id, title, content, type) {
     return null;
   }
 
+  const targetFolderId = folderId || existing.folder_id;
+  if (targetFolderId !== existing.folder_id && !getFolder(targetFolderId)) {
+    throw new Error("Folder not found");
+  }
+
   const contentHash = generateContentHash(content);
   const now = new Date().toISOString();
 
-  db.prepare(
-    `
-    UPDATE snippets_items
-    SET
-      title = ?,
-      content = ?,
-      content_hash = ?,
-      type = ?,
-      updated_at = ?
-    WHERE id = ?
-      AND deleted_at IS NULL
-  `,
-  ).run(cleanTitle, content, contentHash, type || "text", now, id);
+  try {
+    db.prepare(
+      `
+      UPDATE snippets_items
+      SET
+        folder_id = ?,
+        title = ?,
+        content = ?,
+        content_hash = ?,
+        type = ?,
+        updated_at = ?
+      WHERE id = ?
+        AND deleted_at IS NULL
+    `,
+    ).run(targetFolderId, cleanTitle, content, contentHash, normalizeType(type), now, id);
+  } catch (error) {
+    if (isUniqueViolation(error))
+      throw new Error("This folder already has a snippet with the same content");
+    throw error;
+  }
 
   return getSnippet(id);
 }
 
 function deleteSnippet(id) {
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `
-    UPDATE snippets_items
-    SET
-      deleted_at = ?,
-      updated_at = ?
-    WHERE id = ?
-      AND deleted_at IS NULL
-  `,
-  ).run(now, now, id);
-
+  db.prepare("DELETE FROM snippets_items WHERE id = ?").run(id);
   return true;
 }
 
@@ -877,41 +768,6 @@ function incrementSnippetCopyCount(id) {
   return getSnippet(id);
 }
 
-function incrementSnippetViewCount(id) {
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `
-    UPDATE snippets_items
-    SET
-      view_count = view_count + 1,
-      last_viewed_at = ?,
-      updated_at = ?
-    WHERE id = ?
-      AND deleted_at IS NULL
-  `,
-  ).run(now, now, id);
-
-  return getSnippet(id);
-}
-
-function updateSnippetOrder(id, sortOrder) {
-  const now = new Date().toISOString();
-
-  db.prepare(
-    `
-    UPDATE snippets_items
-    SET
-      sort_order = ?,
-      updated_at = ?
-    WHERE id = ?
-      AND deleted_at IS NULL
-  `,
-  ).run(sortOrder, now, id);
-
-  return getSnippet(id);
-}
-
 // Save clipboard item as snippet
 function saveClipAsSnippet(clipId, folderId, title = null) {
   const clip = getClip(clipId);
@@ -922,7 +778,7 @@ function saveClipAsSnippet(clipId, folderId, title = null) {
 
   const snippetTitle =
     title?.trim() ||
-    clip.content.split("\n")[0].slice(0, 80) ||
+    clip.content.trim().split("\n")[0].slice(0, 80) ||
     "Untitled snippet";
 
   return addSnippet(
@@ -933,18 +789,201 @@ function saveClipAsSnippet(clipId, folderId, title = null) {
   );
 }
 
+// BACKUP
+function exportBackup() {
+  return {
+    app: "pasteora",
+    schemaVersion: 2,
+    exportedAt: new Date().toISOString(),
+    clips: db
+      .prepare(
+        `SELECT content, type, is_pinned, copy_count, view_count, created_at,
+                last_copied_at, last_viewed_at
+         FROM clips
+         WHERE deleted_at IS NULL
+         ORDER BY ${CLIP_LIST_ORDER}`,
+      )
+      .all(),
+    folders: getFolders().map(({ id, name, description, sort_order, created_at }) => ({
+      id,
+      name,
+      description,
+      sort_order,
+      created_at,
+    })),
+    snippets: getAllSnippets().map(
+      ({ folder_id, title, content, type, sort_order, created_at, copy_count }) => ({
+        folder_id,
+        title,
+        content,
+        type,
+        sort_order,
+        created_at,
+        copy_count,
+      }),
+    ),
+  };
+}
+
+function importText(value, maxBytes = MAX_IMPORT_CONTENT_BYTES) {
+  return typeof value === "string" &&
+    value.trim() &&
+    Buffer.byteLength(value, "utf8") <= maxBytes
+    ? value
+    : null;
+}
+
+function importDate(value, fallback) {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value))
+    ? new Date(value).toISOString()
+    : fallback;
+}
+
+function importCount(value) {
+  const count = Math.floor(Number(value));
+  return Number.isFinite(count) && count > 0 ? Math.min(count, 1e9) : 0;
+}
+
+// Merge a backup produced by exportBackup() (schema 1 or 2) into the local
+// database. Existing records win: clips are skipped when the same content is
+// already stored, and folders are matched by name.
+function importBackup(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("This file is not a Pasteora backup");
+  }
+  const clips = Array.isArray(data.clips) ? data.clips : [];
+  const folders = Array.isArray(data.folders) ? data.folders : [];
+  const snippets = Array.isArray(data.snippets) ? data.snippets : [];
+  if (!clips.length && !folders.length && !snippets.length) {
+    throw new Error("The backup does not contain any clips or snippets");
+  }
+
+  const result = { clips: 0, folders: 0, snippets: 0, skipped: 0 };
+  const now = new Date().toISOString();
+
+  const findClip = db.prepare(
+    "SELECT id FROM clips WHERE content_hash = ? AND deleted_at IS NULL LIMIT 1",
+  );
+  const insertClip = db.prepare(
+    `INSERT INTO clips (id, content, content_hash, type, is_pinned, copy_count,
+       view_count, created_at, updated_at, last_copied_at, last_viewed_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+  );
+  const findFolder = db.prepare(
+    "SELECT id FROM snippet_folders WHERE name = ? AND deleted_at IS NULL",
+  );
+  const insertFolder = db.prepare(
+    `INSERT INTO snippet_folders (id, name, description, sort_order, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+  );
+  const findSnippet = db.prepare(
+    "SELECT id FROM snippets_items WHERE folder_id = ? AND content_hash = ? AND deleted_at IS NULL",
+  );
+  const insertSnippet = db.prepare(
+    `INSERT INTO snippets_items (id, folder_id, title, content, content_hash, type,
+       sort_order, created_at, updated_at, last_copied_at, copy_count, last_viewed_at,
+       view_count, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, 0, NULL)`,
+  );
+
+  db.transaction(() => {
+    for (const clip of clips) {
+      const content = importText(clip?.content);
+      if (!content) {
+        result.skipped += 1;
+        continue;
+      }
+      const hash = generateContentHash(content);
+      if (findClip.get(hash)) {
+        result.skipped += 1;
+        continue;
+      }
+      const createdAt = importDate(clip.created_at, now);
+      insertClip.run(
+        generateId(),
+        content,
+        hash,
+        normalizeType(clip.type),
+        clip.is_pinned ? 1 : 0,
+        importCount(clip.copy_count),
+        importCount(clip.view_count),
+        createdAt,
+        now,
+        importDate(clip.last_copied_at, null),
+        importDate(clip.last_viewed_at, null),
+      );
+      result.clips += 1;
+    }
+
+    const folderIds = new Map();
+    for (const folder of folders) {
+      const name = importText(folder?.name, 512)?.trim();
+      if (!name) continue;
+      const existing = findFolder.get(name);
+      if (existing) {
+        folderIds.set(folder.id, existing.id);
+        continue;
+      }
+      const id = generateId();
+      insertFolder.run(
+        id,
+        name,
+        importText(folder.description, 4096)?.trim() || null,
+        Math.floor(Number(folder.sort_order)) || 0,
+        importDate(folder.created_at, now),
+        now,
+      );
+      folderIds.set(folder.id, id);
+      result.folders += 1;
+    }
+
+    for (const snippet of snippets) {
+      const folderId = folderIds.get(snippet?.folder_id);
+      const title = importText(snippet?.title, 512)?.trim();
+      const content = importText(snippet?.content);
+      if (!folderId || !title || !content) {
+        result.skipped += 1;
+        continue;
+      }
+      const hash = generateContentHash(content);
+      if (findSnippet.get(folderId, hash)) {
+        result.skipped += 1;
+        continue;
+      }
+      insertSnippet.run(
+        generateId(),
+        folderId,
+        title,
+        content,
+        hash,
+        normalizeType(snippet.type),
+        Math.floor(Number(snippet.sort_order)) || 0,
+        importDate(snippet.created_at, now),
+        now,
+        importCount(snippet.copy_count),
+      );
+      result.snippets += 1;
+    }
+  })();
+
+  return result;
+}
+
 module.exports = {
   db,
+  CLIP_TYPES,
 
   addClip,
   getClips,
   getRecentClips,
   getClip,
+  getClipContent,
   deleteClip,
   deleteAllClips,
   clearClips,
   enforceClipLimit,
   cleanupDatabase,
+  checkpoint,
   togglePin,
   incrementCopyCount,
   incrementViewCount,
@@ -954,20 +993,18 @@ module.exports = {
   addFolder,
   getFolders,
   getFolder,
-  renameFolder,
-  updateFolderDescription,
-  updateFolderOrder,
+  updateFolder,
   deleteFolder,
 
   addSnippet,
   getSnippet,
   getSnippetsByFolder,
   getAllSnippets,
-  searchSnippets,
   updateSnippet,
   deleteSnippet,
   incrementSnippetCopyCount,
-  incrementSnippetViewCount,
-  updateSnippetOrder,
   saveClipAsSnippet,
+
+  exportBackup,
+  importBackup,
 };

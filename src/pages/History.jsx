@@ -1,113 +1,117 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { motion, AnimatePresence } from "motion/react";
+import { Trash2 } from "lucide-react";
+import toast from "react-hot-toast";
 import { FILTER_META, FILTER_ORDER } from "../lib/typeMeta";
+import { appContext } from "../contexts/appContext";
 import Sidebar from "../components/Sidebar";
 import SearchBar from "../components/parts/SearchBar";
 import NoResult from "../components/parts/NoResult";
 import ClipboardCard from "../components/parts/ClipboardCard";
 import ClipboardDetails from "../components/parts/ClipboardDetails";
-import toast from "react-hot-toast";
+import ConfirmModal from "../components/modal/ConfirmModal";
+import FolderModal from "../components/modal/FolderModal";
+import SnippetModal from "../components/modal/SnippetModal";
+import { ipcErrorMessage, modKey } from "../utils/helper";
+
+const PAGE_SIZE = 100;
+
+const toItem = (clip) => ({
+  id: clip.id,
+  preview: clip.preview,
+  type: clip.type,
+  pinned: Boolean(clip.is_pinned),
+  copy_count: clip.copy_count,
+  view_count: clip.view_count,
+  lineCount: clip.line_count,
+  sizeBytes: clip.size_bytes,
+  timestamp: new Date(clip.created_at).getTime(),
+  lastUsed: new Date(clip.last_used_at).getTime(),
+});
+
+const isTyping = (target) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 const History = () => {
+  const { settings, searchFocusToken } = useContext(appContext);
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [items, setItems] = useState([]);
-  const [clipCount, setClipCount] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [clipCount, setClipCount] = useState({});
   const [selectedClipId, setSelectedClipId] = useState(null);
-  const [visibleLimit, setVisibleLimit] = useState(100);
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [snippetDraft, setSnippetDraft] = useState(null);
+  const [folders, setFolders] = useState([]);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const searchRef = useRef(null);
+  const queryRef = useRef("");
+  queryRef.current = deferredQuery;
 
-  const getAllClip = async () => {
+  // Search runs in the main process against full clip content; list rows only
+  // carry a preview.
+  const refresh = useCallback(async () => {
     try {
-      const clips = await window.pasteora.getClips();
-
-      setItems(
-        clips.map((clip) => ({
-          id: clip.id,
-          content: clip.content,
-          type: clip.type,
-          pinned: Boolean(clip.is_pinned),
-          copy_count: clip.copy_count,
-          view_count: clip.view_count,
-          timestamp: new Date(clip.created_at).getTime(),
-        })),
-      );
+      const search = queryRef.current.trim();
+      const [clips, counts] = await Promise.all([
+        search
+          ? window.pasteora.searchClips(search)
+          : window.pasteora.getClips(),
+        window.pasteora.getClipCountByType(),
+      ]);
+      if (search !== queryRef.current.trim()) return;
+      setItems(clips.map(toItem));
+      setClipCount(counts);
     } catch (error) {
       console.error("Failed to load clips:", error);
+    } finally {
+      setLoaded(true);
     }
-  };
-
-  const getClipsCount = async () => {
-    try {
-      const clipsCount = await window.pasteora.getClipCountByType();
-      setClipCount(clipsCount);
-    } catch (error) {
-      console.error("Failed to load clips:", error);
-    }
-  };
-
-  useEffect(() => {
-    getAllClip();
-    getClipsCount();
-    const refresh = () => {
-      getAllClip();
-      getClipsCount();
-    };
-    const off = window.pasteora.onClipsChanged(refresh);
-    window.addEventListener("pasteora:clips-changed", refresh);
-    let uiSettings = {};
-    try {
-      uiSettings = JSON.parse(
-        localStorage.getItem("pasteora-ui-settings") || "{}",
-      );
-    } catch {
-      /* Ignore invalid local preferences. */
-    }
-    const offNew = window.pasteora.onClipboardNew((clip) => {
-      try {
-        if (
-          JSON.parse(localStorage.getItem("pasteora-ui-settings") || "{}")
-            .notifications !== false
-        )
-          toast("Clipboard item saved");
-      } catch {
-        toast("Clipboard item saved");
-      }
-      void clip;
-    });
-    void uiSettings;
-    return () => {
-      off?.();
-      offNew?.();
-      window.removeEventListener("pasteora:clips-changed", refresh);
-    };
   }, []);
 
+  useEffect(() => {
+    const timer = setTimeout(refresh, deferredQuery ? 120 : 0);
+    return () => clearTimeout(timer);
+  }, [deferredQuery, refresh]);
+
+  useEffect(() => window.pasteora.onClipsChanged(refresh), [refresh]);
+
+  const notifications = settings?.notifications ?? true;
+  useEffect(
+    () =>
+      window.pasteora.onClipboardNew(() => {
+        if (notifications && document.visibilityState === "visible")
+          toast("Clipboard item saved");
+      }),
+    [notifications],
+  );
+
+  useEffect(() => {
+    if (searchFocusToken) {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    }
+  }, [searchFocusToken]);
+
   const filtered = useMemo(() => {
-    let list = [...items];
+    if (filter === "pinned") return items.filter((i) => i.pinned);
+    if (filter !== "all") return items.filter((i) => i.type === filter);
+    return items;
+  }, [items, filter]);
 
-    if (filter === "pinned") {
-      list = list.filter((i) => i.pinned);
-    } else if (filter !== "all") {
-      list = list.filter((i) => i.type === filter);
-    }
-
-    if (deferredQuery.trim()) {
-      const q = deferredQuery.toLowerCase();
-
-      list = list.filter((i) => i.content.toLowerCase().includes(q));
-    }
-
-    return list.sort((a, b) => {
-      if (a.pinned !== b.pinned) {
-        return a.pinned ? -1 : 1;
-      }
-
-      return b.timestamp - a.timestamp;
-    });
-  }, [items, filter, deferredQuery]);
-
-  useEffect(() => setVisibleLimit(100), [filter, query]);
+  useEffect(() => setVisibleLimit(PAGE_SIZE), [filter, query]);
 
   const visibleItems = useMemo(
     () => filtered.slice(0, visibleLimit),
@@ -119,25 +123,179 @@ const History = () => {
     [items, selectedClipId],
   );
 
+  // Close the details pane when its clip is deleted or expires.
+  useEffect(() => {
+    if (selectedClipId && loaded && !clipboardSelected) setSelectedClipId(null);
+  }, [selectedClipId, clipboardSelected, loaded]);
+
+  // Count a view once the user has looked at a clip for a moment, so arrowing
+  // through the list does not inflate view counts.
+  useEffect(() => {
+    if (!selectedClipId) return undefined;
+    const timer = setTimeout(
+      () => window.pasteora.incrementViewCount(selectedClipId).catch(() => {}),
+      800,
+    );
+    return () => clearTimeout(timer);
+  }, [selectedClipId]);
+
+  const copyOnClick = settings?.copyOnClick ?? false;
+  const selectClip = useCallback(
+    (id) => {
+      setSelectedClipId((prev) => (prev === id && !copyOnClick ? null : id));
+      if (copyOnClick)
+        window.pasteora
+          .copyClip(id)
+          .then(() => toast.success("Copied to clipboard"))
+          .catch(() => toast.error("Could not copy item"));
+    },
+    [copyOnClick],
+  );
+
+  const moveSelection = useCallback(
+    (delta) => {
+      if (!visibleItems.length) return;
+      const index = visibleItems.findIndex((i) => i.id === selectedClipId);
+      const next =
+        index === -1
+          ? delta > 0
+            ? 0
+            : visibleItems.length - 1
+          : Math.max(0, Math.min(visibleItems.length - 1, index + delta));
+      const id = visibleItems[next].id;
+      setSelectedClipId(id);
+      document
+        .getElementById(`clip-${id}`)
+        ?.scrollIntoView({ block: "nearest" });
+    },
+    [visibleItems, selectedClipId],
+  );
+
+  // Keyboard: ↑/↓ select, Enter copies, ⌘⌫ deletes, ⌘F searches, Esc closes.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (document.querySelector("[aria-modal='true']")) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const inSearch = event.target === searchRef.current;
+
+      if (mod && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+      if (isTyping(event.target) && !inSearch) return;
+
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        moveSelection(event.key === "ArrowDown" ? 1 : -1);
+      } else if (event.key === "Enter" && selectedClipId) {
+        event.preventDefault();
+        window.pasteora
+          .copyClip(selectedClipId)
+          .then(() => toast.success("Copied to clipboard"))
+          .catch(() => toast.error("Could not copy item"));
+      } else if (
+        mod &&
+        (event.key === "Backspace" || event.key === "Delete") &&
+        selectedClipId &&
+        !(inSearch && query)
+      ) {
+        event.preventDefault();
+        const index = visibleItems.findIndex((i) => i.id === selectedClipId);
+        const neighbour = visibleItems[index + 1] ?? visibleItems[index - 1];
+        window.pasteora
+          .deleteClip(selectedClipId)
+          .then(() => setSelectedClipId(neighbour?.id ?? null))
+          .catch(() => toast.error("Could not delete item"));
+      } else if (event.key === "Escape") {
+        if (inSearch && query) setQuery("");
+        else if (selectedClipId) setSelectedClipId(null);
+        else searchRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [moveSelection, selectedClipId, visibleItems, query]);
+
+  const openSaveSnippet = async (content) => {
+    try {
+      setFolders(await window.pasteora.getFolders());
+      setSnippetDraft({
+        content,
+        title: content.trim().split("\n")[0].slice(0, 80),
+      });
+    } catch {
+      toast.error("Could not load snippet folders");
+    }
+  };
+
+  const saveSnippet = async ({ title, content, folderId }) => {
+    try {
+      await window.pasteora.addSnippet(folderId, title, content);
+      setSnippetDraft(null);
+      toast.success("Saved to snippets");
+    } catch (error) {
+      toast.error(ipcErrorMessage(error, "Could not save snippet"));
+      throw error;
+    }
+  };
+
+  const createFolder = async (name, description) => {
+    try {
+      const folder = await window.pasteora.addFolder(name, description);
+      setFolders(await window.pasteora.getFolders());
+      setFolderModalOpen(false);
+      return folder;
+    } catch (error) {
+      toast.error(ipcErrorMessage(error, "Could not create folder"));
+    }
+  };
+
+  const clearHistory = async () => {
+    try {
+      const removed = await window.pasteora.clearClips();
+      toast.success(
+        `Removed ${removed} ${removed === 1 ? "item" : "items"}. Pinned items were kept.`,
+      );
+    } catch {
+      toast.error("Could not clear clipboard history");
+    }
+    setConfirmClear(false);
+  };
+
+  const totalCount = clipCount.all ?? 0;
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-slate-800">
+    <div className="flex h-screen w-screen overflow-hidden bg-canvas text-slate-800">
       <Sidebar />
 
-      <main className="flex flex-1 flex-col overflow-hidden">
-        <header className="shrink-0 border-b border-slate-200 bg-white p-3">
-          <div className="flex items-center justify-between gap-4">
-            <h1 className="font-semibold text-slate-900">Clipboard History</h1>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="drag flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-surface px-4">
+          <h1 className="whitespace-nowrap font-semibold text-slate-900">Clipboard History</h1>
+          <div className="flex items-center gap-2">
             <SearchBar
+              inputRef={searchRef}
               value={query}
               onChange={setQuery}
               resultCount={filtered.length}
             />
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              disabled={totalCount === (clipCount.pinned ?? 0)}
+              title="Clear unpinned history"
+              aria-label="Clear unpinned history"
+              className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-400"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
           </div>
         </header>
 
         <div className="flex min-h-0 flex-1">
-          <aside className="w-52 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-3">
-            <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <aside className="w-48 shrink-0 overflow-y-auto border-r border-slate-200 bg-surface p-3">
+            <div className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
               Types
             </div>
 
@@ -146,21 +304,25 @@ const History = () => {
                 const meta = FILTER_META[key];
                 const Icon = meta.icon;
                 const active = filter === key;
-                const count =
-                  key === "all" ? items.length : (clipCount[key] ?? 0);
+                const count = clipCount[key] ?? 0;
+                // Hide empty type filters to keep the list short, but always
+                // show All, Pinned and the active filter.
+                if (!count && !active && !["all", "pinned"].includes(key))
+                  return null;
 
                 return (
                   <li key={key}>
                     <button
                       type="button"
                       onClick={() => setFilter(key)}
-                      className={`group flex justify-between w-full gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                      aria-pressed={active}
+                      className={`group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                         active
                           ? "bg-slate-100 text-slate-900"
                           : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
                       }`}
                     >
-                      <div className="flex items-center gap-2">
+                      <span className="flex items-center gap-2">
                         <Icon
                           className={`h-4 w-4 shrink-0 transition-colors ${
                             active
@@ -169,16 +331,10 @@ const History = () => {
                           }`}
                         />
                         <span>{meta.label}</span>
-                      </div>
+                      </span>
 
                       {count > 0 && (
-                        <span
-                          className={`min-w-6 rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums ${
-                            active
-                              ? "bg-white text-slate-700 shadow-sm ring-1 ring-slate-200"
-                              : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
-                          }`}
-                        >
+                        <span className="text-[11px] tabular-nums text-slate-400">
                           {count}
                         </span>
                       )}
@@ -189,130 +345,113 @@ const History = () => {
             </ul>
           </aside>
 
-          <section className="min-w-0 flex-1 overflow-y-auto p-2">
-            <div className="mx-auto max-w-4xl">
-              {filtered.length === 0 ? (
-                items.length === 0 ? (
+          <section className="min-w-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="mx-auto max-w-3xl">
+              {!loaded ? null : filtered.length === 0 ? (
+                totalCount === 0 && !query ? (
                   <NoResult
                     title="No clipboard history yet"
-                    subtitle="Copy anything and it will appear here automatically. Or paste an item manually to get started."
+                    subtitle={
+                      settings?.clipboardMonitoring === false
+                        ? "Clipboard monitoring is paused. Resume it from the sidebar to start capturing."
+                        : "Copy some text in any app and it will appear here."
+                    }
                   />
                 ) : (
                   <NoResult
                     title="No matches found"
-                    subtitle="Try a different search term or filter from the sidebar."
+                    subtitle="Try a different search term or type filter."
                   />
                 )
               ) : (
-                <div className="flex-1 overflow-y-auto p-5">
-                  <div className="mx-auto max-w-3xl space-y-2.5">
-                    <motion.div
-                      initial={{
-                        opacity: 0,
-                        y: -20,
-                      }}
-                      animate={{
-                        opacity: 1,
-                        y: 0,
-                      }}
-                      transition={{
-                        duration: 0.2,
-                      }}
+                <>
+                  <motion.div
+                    role="listbox"
+                    aria-label="Clipboard history"
+                    aria-activedescendant={
+                      selectedClipId ? `clip-${selectedClipId}` : undefined
+                    }
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    {visibleItems.map((item) => (
+                      <ClipboardCard
+                        key={item.id}
+                        item={item}
+                        active={item.id === selectedClipId}
+                        onSelect={selectClip}
+                      />
+                    ))}
+                  </motion.div>
+                  {visibleItems.length < filtered.length && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVisibleLimit((limit) => limit + PAGE_SIZE)
+                      }
+                      className="my-3 w-full rounded-lg border border-slate-200 bg-surface px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
                     >
-                      {visibleItems.map((item) => (
-                        <ClipboardCard
-                          key={item.id}
-                          item={item}
-                          active={item.id === selectedClipId}
-                          onSelect={async () => {
-                            const opening = selectedClipId !== item.id;
-                            setSelectedClipId((prev) =>
-                              prev === item.id ? null : item.id,
-                            );
-                            try {
-                              if (opening) {
-                                await window.pasteora.incrementViewCount(
-                                  item.id,
-                                );
-                                window.dispatchEvent(
-                                  new Event("pasteora:clips-changed"),
-                                );
-                              }
-                              const prefs = JSON.parse(
-                                localStorage.getItem("pasteora-ui-settings") ||
-                                  "{}",
-                              );
-                              if (prefs.copyOnClick) {
-                                await window.pasteora.writeClipboard(
-                                  item.content,
-                                );
-                                await window.pasteora.incrementCopyCount(
-                                  item.id,
-                                );
-                                window.dispatchEvent(
-                                  new Event("pasteora:clips-changed"),
-                                );
-                              }
-                            } catch (error) {
-                              console.error(
-                                "Could not copy clipboard item:",
-                                error,
-                              );
-                            }
-                          }}
-                        />
-                      ))}
-                    </motion.div>
-                    {visibleItems.length < filtered.length && (
-                      <button
-                        type="button"
-                        onClick={() => setVisibleLimit((limit) => limit + 100)}
-                        className="my-3 w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                      >
-                        Load older items ({filtered.length - visibleItems.length} remaining)
-                      </button>
-                    )}
-                  </div>
-                </div>
+                      Load older items (
+                      {filtered.length - visibleItems.length} remaining)
+                    </button>
+                  )}
+                  <p className="py-3 text-center text-[11px] text-slate-400">
+                    <kbd>↑</kbd> <kbd>↓</kbd> select · <kbd>Enter</kbd> copy ·{" "}
+                    <kbd>{modKey()}⌫</kbd> delete · <kbd>Esc</kbd> close
+                  </p>
+                </>
               )}
             </div>
           </section>
         </div>
       </main>
 
-      {clipboardSelected && (
-        <AnimatePresence>
-          {clipboardSelected && (
-            <motion.aside
-              initial={{
-                x: 40,
-                opacity: 0,
-              }}
-              animate={{
-                x: 0,
-                opacity: 1,
-              }}
-              exit={{
-                x: 40,
-                opacity: 0,
-              }}
-              transition={{
-                duration: 0.2,
-              }}
-              className="
-        h-full
-        w-[380px]
-        shrink-0
-        overflow-hidden
-      "
-            >
+      <AnimatePresence>
+        {clipboardSelected && (
+          <motion.div
+            key="details"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 380, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="h-full shrink-0 overflow-hidden"
+          >
+            <div className="h-full w-[380px]">
               <ClipboardDetails
                 item={clipboardSelected}
                 onClose={() => setSelectedClipId(null)}
+                onSaveSnippet={openSaveSnippet}
               />
-            </motion.aside>
-          )}
-        </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <ConfirmModal
+        open={confirmClear}
+        title="Clear clipboard history?"
+        message="All unpinned items will be permanently removed. Pinned items are kept."
+        confirmLabel="Clear history"
+        onConfirm={clearHistory}
+        onCancel={() => setConfirmClear(false)}
+      />
+      {snippetDraft && (
+        <SnippetModal
+          heading="Save as snippet"
+          folders={folders}
+          initialTitle={snippetDraft.title}
+          initialContent={snippetDraft.content}
+          onSave={saveSnippet}
+          onCancel={() => setSnippetDraft(null)}
+          onCreateFolder={() => setFolderModalOpen(true)}
+        />
+      )}
+      {folderModalOpen && (
+        <FolderModal
+          onCancel={() => setFolderModalOpen(false)}
+          onCreate={createFolder}
+        />
       )}
     </div>
   );

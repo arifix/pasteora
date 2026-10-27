@@ -151,6 +151,9 @@ export const TYPE_META = {
   },
 };
 
+// Unknown or legacy types render as plain text instead of crashing.
+export const getTypeMeta = (type) => TYPE_META[type] ?? TYPE_META.text;
+
 // Sidebar Filter Metadata
 
 export const FILTER_META = {

@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
+  Check,
   Copy,
   FileCode2,
   Folder,
@@ -15,6 +16,8 @@ import Sidebar from "../components/Sidebar";
 import FolderItem from "../components/parts/FolderItem";
 import FolderModal from "../components/modal/FolderModal";
 import ConfirmModal from "../components/modal/ConfirmModal";
+import SnippetModal from "../components/modal/SnippetModal";
+import { ipcErrorMessage } from "../utils/helper";
 
 const Snippets = () => {
   const [folders, setFolders] = useState([]);
@@ -28,10 +31,7 @@ const Snippets = () => {
   const [snippetModalOpen, setSnippetModalOpen] = useState(false);
   const [editingSnippet, setEditingSnippet] = useState(null);
   const [deletingSnippet, setDeletingSnippet] = useState(null);
-  const [snippetTitle, setSnippetTitle] = useState("");
-  const [snippetContent, setSnippetContent] = useState("");
-  const [createSnippetAfterFolder, setCreateSnippetAfterFolder] =
-    useState(false);
+  const [copiedId, setCopiedId] = useState(null);
 
   const loadFolders = async () => {
     try {
@@ -50,42 +50,21 @@ const Snippets = () => {
     loadFolders();
   }, []);
 
-  const handleAddFolder = async (name, description) => {
-    try {
-      const folder = await window.pasteora.addFolder(name, description);
-      if (!folder) return;
-      await loadFolders();
-      setSelectedFolder(folder.id);
-      setFolderModalOpen(false);
-      if (createSnippetAfterFolder) {
-        setCreateSnippetAfterFolder(false);
-        openCreate();
-      }
-    } catch (error) {
-      toast.error("Could not create folder. It may already exist.");
-      console.error(error);
-    }
-  };
-
   const handleSaveFolder = async (name, description) => {
-    if (!editingFolder) return handleAddFolder(name, description);
     try {
-      const renamed = await window.pasteora.renameFolder(
-        editingFolder.id,
-        name,
-      );
-      if (!renamed) throw new Error("Folder name is already in use");
-      await window.pasteora.updateFolderDescription(
-        editingFolder.id,
-        description,
-      );
+      if (editingFolder) {
+        await window.pasteora.updateFolder(editingFolder.id, name, description);
+        toast.success("Folder updated");
+      } else {
+        const folder = await window.pasteora.addFolder(name, description);
+        // Opened from the snippet dialog: stay there with the new folder.
+        if (!snippetModalOpen && folder) setSelectedFolder(folder.id);
+      }
       await loadFolders();
       setFolderModalOpen(false);
       setEditingFolder(null);
-      toast.success("Folder updated");
     } catch (error) {
-      toast.error("Could not update folder. The name may already be in use.");
-      console.error(error);
+      toast.error(ipcErrorMessage(error, "Could not save folder"));
     }
   };
 
@@ -105,49 +84,48 @@ const Snippets = () => {
 
   const openCreate = () => {
     setEditingSnippet(null);
-    setSnippetTitle("");
-    setSnippetContent("");
     setSnippetModalOpen(true);
   };
 
   const openEdit = (snippet) => {
     setEditingSnippet(snippet);
-    setSnippetTitle(snippet.title);
-    setSnippetContent(snippet.content);
     setSnippetModalOpen(true);
   };
 
-  const saveSnippet = async (event) => {
-    event.preventDefault();
-    const folderId =
-      editingSnippet?.folder_id ??
-      (selectedFolder !== "all" ? selectedFolder : folders[0]?.id);
-    if (!folderId) {
-      setFolderModalOpen(true);
-      return;
-    }
+  const closeSnippetModal = () => {
+    setSnippetModalOpen(false);
+    setEditingSnippet(null);
+  };
+
+  const saveSnippet = async ({ title, content, folderId }) => {
     try {
       if (editingSnippet)
         await window.pasteora.updateSnippet(
           editingSnippet.id,
-          snippetTitle.trim(),
-          snippetContent,
-          editingSnippet.type || "text",
-        );
-      else
-        await window.pasteora.addSnippet(
+          title,
+          content,
           folderId,
-          snippetTitle.trim(),
-          snippetContent,
-          "text",
         );
+      else await window.pasteora.addSnippet(folderId, title, content);
       await loadFolders();
-      setSnippetModalOpen(false);
-      setEditingSnippet(null);
       toast.success(editingSnippet ? "Snippet updated" : "Snippet saved");
+      closeSnippetModal();
     } catch (error) {
-      toast.error("Could not save snippet");
-      console.error("Failed to save snippet:", error);
+      toast.error(ipcErrorMessage(error, "Could not save snippet"));
+      throw error;
+    }
+  };
+
+  const copySnippet = async (snippet) => {
+    try {
+      await window.pasteora.copySnippet(snippet.id);
+      setCopiedId(snippet.id);
+      setTimeout(
+        () => setCopiedId((current) => (current === snippet.id ? null : current)),
+        1400,
+      );
+    } catch {
+      toast.error("Could not copy snippet");
     }
   };
 
@@ -189,10 +167,10 @@ const Snippets = () => {
   }, [snippets]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-slate-800">
+    <div className="flex h-screen w-screen overflow-hidden bg-canvas text-slate-800">
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="shrink-0 border-b border-slate-200 bg-white px-7 py-5">
+        <header className="drag shrink-0 border-b border-slate-200 bg-surface px-7 py-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-600">
@@ -212,7 +190,7 @@ const Snippets = () => {
                   setEditingFolder(null);
                   setFolderModalOpen(true);
                 }}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-surface px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 <FolderPlus className="h-4 w-4" />
                 New folder
@@ -229,7 +207,7 @@ const Snippets = () => {
           </div>
         </header>
         <div className="flex min-h-0 flex-1">
-          <aside className="w-60 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-4">
+          <aside className="w-60 shrink-0 overflow-y-auto border-r border-slate-200 bg-surface p-4">
             <div className="mb-2 flex items-center justify-between px-2">
               <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 Library
@@ -291,15 +269,23 @@ const Snippets = () => {
                   <p className="mt-1 text-xs text-slate-500">
                     {visibleSnippets.length}{" "}
                     {visibleSnippets.length === 1 ? "snippet" : "snippets"}
+                    {currentFolder?.description && (
+                      <> · {currentFolder.description}</>
+                    )}
                   </p>
                 </div>
-                <label className="flex w-full max-w-xs items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-400 focus-within:border-blue-400">
+                <label className="flex w-full max-w-xs items-center gap-2 rounded-lg border border-slate-200 bg-surface px-3 py-2 text-sm text-slate-400 focus-within:border-blue-400">
                   <Search className="h-4 w-4 shrink-0" />
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
+                    type="search"
+                    aria-label="Find a snippet"
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setQuery("");
+                    }}
                     placeholder="Find a snippet"
-                    className="min-w-0 flex-1 bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
+                    className="min-w-0 flex-1 bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400 [&::-webkit-search-cancel-button]:hidden"
                   />
                   {query && (
                     <button
@@ -317,7 +303,7 @@ const Snippets = () => {
                   {visibleSnippets.map((snippet) => (
                     <article
                       key={snippet.id}
-                      className="group overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-slate-300 hover:shadow-sm"
+                      className="group overflow-hidden rounded-xl border border-slate-200 bg-surface transition hover:border-slate-300 hover:shadow-sm"
                     >
                       <div className="flex items-start gap-3 px-4 pb-3 pt-4">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
@@ -333,23 +319,19 @@ const Snippets = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              await window.pasteora.writeClipboard(
-                                snippet.content,
-                              );
-                              await window.pasteora.incrementSnippetCopyCount(
-                                snippet.id,
-                              );
-                              toast.success("Copied to clipboard");
-                            } catch {
-                              toast.error("Could not copy snippet");
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                          onClick={() => copySnippet(snippet)}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+                            copiedId === snippet.id
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-600"
+                              : "border-slate-200 text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                          }`}
                         >
-                          <Copy className="h-3.5 w-3.5" />
-                          Copy
+                          {copiedId === snippet.id ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {copiedId === snippet.id ? "Copied" : "Copy"}
                         </button>
                       </div>
                       <pre className="mx-4 mb-3 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 font-mono text-[11px] leading-5 text-slate-600">
@@ -377,7 +359,7 @@ const Snippets = () => {
                   ))}
                 </div>
               ) : (
-                <div className="flex min-h-[360px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 text-center">
+                <div className="flex min-h-[360px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-surface px-6 text-center">
                   <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
                     <FileCode2 className="h-5 w-5" />
                   </span>
@@ -416,112 +398,17 @@ const Snippets = () => {
         />
       )}
       {snippetModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget)
-              setSnippetModalOpen(false);
+        <SnippetModal
+          snippet={editingSnippet}
+          folders={folders}
+          defaultFolderId={selectedFolder !== "all" ? selectedFolder : undefined}
+          onSave={saveSnippet}
+          onCancel={closeSnippetModal}
+          onCreateFolder={() => {
+            setEditingFolder(null);
+            setFolderModalOpen(true);
           }}
-        >
-          <form
-            onSubmit={saveSnippet}
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  {editingSnippet ? "Edit snippet" : "New snippet"}
-                </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Save reusable text or code in your local library.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSnippetModalOpen(false)}
-                aria-label="Close"
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <label className="mt-5 block text-xs font-medium text-slate-600">
-              Title
-              <input
-                autoFocus
-                required
-                maxLength={120}
-                value={snippetTitle}
-                onChange={(event) => setSnippetTitle(event.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-400"
-                placeholder="e.g. API request template"
-              />
-            </label>
-            {!editingSnippet && (
-              <label className="mt-4 block text-xs font-medium text-slate-600">
-                Folder
-                <select
-                  value={
-                    selectedFolder !== "all"
-                      ? selectedFolder
-                      : (folders[0]?.id ?? "")
-                  }
-                  onChange={(event) => setSelectedFolder(event.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"
-                >
-                  <option value="" disabled>
-                    Select a folder
-                  </option>
-                  {folders.map((folder) => (
-                    <option key={folder.id} value={folder.id}>
-                      {folder.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="mt-4 block text-xs font-medium text-slate-600">
-              Content
-              <textarea
-                required
-                rows={9}
-                value={snippetContent}
-                onChange={(event) => setSnippetContent(event.target.value)}
-                className="mt-1.5 w-full resize-y rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs leading-5 outline-none focus:border-blue-400"
-                placeholder="Paste your reusable text or code here"
-              />
-            </label>
-            <div className="mt-5 flex justify-end gap-2">
-              {!editingSnippet && !folders.length && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreateSnippetAfterFolder(true);
-                    setSnippetModalOpen(false);
-                    setFolderModalOpen(true);
-                  }}
-                  className="mr-auto text-xs font-medium text-blue-600"
-                >
-                  Create a folder first
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSnippetModalOpen(false)}
-                className="rounded-lg px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!folders.length && !editingSnippet}
-                className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-40"
-              >
-                {editingSnippet ? "Save changes" : "Save snippet"}
-              </button>
-            </div>
-          </form>
-        </div>
+        />
       )}
       <ConfirmModal
         open={Boolean(deletingSnippet)}

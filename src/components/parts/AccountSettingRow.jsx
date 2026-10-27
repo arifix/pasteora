@@ -1,12 +1,7 @@
-import { ChevronRight } from "lucide-react";
-
 const AccountSettingRow = ({ icon: Icon, title, description }) => {
   return (
-    <button
-      type="button"
-      className="group flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3.5 text-left last:border-0 hover:bg-slate-50"
-    >
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-50 text-slate-500">
+    <div className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-3.5 last:border-0">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
         <Icon className="h-4 w-4" />
       </div>
 
@@ -15,9 +10,7 @@ const AccountSettingRow = ({ icon: Icon, title, description }) => {
 
         <div className="mt-0.5 text-xs text-slate-500">{description}</div>
       </div>
-
-      <ChevronRight className="h-4 w-4 text-slate-300 transition group-hover:text-slate-500" />
-    </button>
+    </div>
   );
 };
 

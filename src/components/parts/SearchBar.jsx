@@ -1,27 +1,42 @@
 import { Search, X } from "lucide-react";
+import { modKey } from "../../utils/helper";
 
-const SearchBar = ({ value, onChange, resultCount }) => {
+const SearchBar = ({ value, onChange, resultCount, inputRef, onKeyDown }) => {
   return (
-    <div className="flex items-center gap-3 bg-white/40 px-5">
-      <div className="relative flex-1">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+    <div className="flex items-center gap-3">
+      <div className="relative w-80">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input
+          ref={inputRef}
+          type="search"
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
           placeholder="Search clipboard history…"
-          className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm text-slate-500 placeholder:text-slate-400 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-900/6"
+          aria-label="Search clipboard history"
+          spellCheck={false}
+          className="w-full rounded-lg border border-slate-200 bg-canvas py-1.5 pl-9 pr-14 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-surface focus:ring-2 focus:ring-blue-100 [&::-webkit-search-cancel-button]:hidden"
         />
-        {value && (
+        {value ? (
           <button
+            type="button"
+            aria-label="Clear search"
             onClick={() => onChange("")}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 transition hover:text-slate-700 hover:cursor-pointer"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 transition hover:text-slate-700"
           >
             <X className="h-4 w-4" />
           </button>
+        ) : (
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 px-1.5 text-[10px] text-slate-400">
+            {modKey()}F
+          </kbd>
         )}
       </div>
-      <span className="shrink-0 text-sm font-medium tabular-nums text-slate-400 min-w-20">
-        {resultCount} {resultCount === 1 ? "result" : "results"}
+      <span
+        aria-live="polite"
+        className="min-w-16 shrink-0 text-xs tabular-nums text-slate-400"
+      >
+        {resultCount} {resultCount === 1 ? "item" : "items"}
       </span>
     </div>
   );

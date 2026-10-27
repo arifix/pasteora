@@ -1,6 +1,6 @@
 {
   "name": "Pasteora",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Clipboard app by Arif Khan",
   "main": "electron/main.js",
   "scripts": {
@@ -37,6 +37,13 @@
       "category": "public.app-category.utilities"
     },
     "dmg": { "contents": [{ "x": 130, "y": 220 }, { "x": 410, "y": 220, "type": "link", "path": "/Applications" }] },
-    "asarUnpack": ["**/*.node"]
+    "asarUnpack": ["**/*.node"],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "enableCookieEncryption": true
+    }
   }
 }

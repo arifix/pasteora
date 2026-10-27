@@ -1,52 +1,144 @@
-@import url("https://fonts.googleapis.com/css2?family=Ubuntu:wght@100;500;900&display=swap");
-@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap");
 @import "tailwindcss";
 
+/*
+ * Pasteora uses the platform's own UI and monospace fonts. Nothing is loaded
+ * from a font service, so the app makes no network requests at runtime.
+ */
 @theme {
-  --font-inter: "Ubuntu", sans-serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* App surfaces. `surface` is for panels and cards, `canvas` for the page. */
+  --color-surface: #ffffff;
+  --color-canvas: #f7f8fa;
+}
+
+:root {
+  color-scheme: light;
+}
+
+/*
+ * Dark mode. The main process sets nativeTheme.themeSource from the
+ * Appearance preference, so prefers-color-scheme already reflects the user's
+ * choice. App.jsx mirrors it to data-theme.
+ *
+ * Rather than adding dark: variants to every component, the palette tokens
+ * that components use are redefined: slate is inverted, and the light tints
+ * used for badges and buttons become translucent tints on the dark surface.
+ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-surface: #131a2a;
+  --color-canvas: #0b1120;
+
+  --color-slate-50: #1a2335;
+  --color-slate-100: #222c40;
+  --color-slate-200: #2b364b;
+  --color-slate-300: #3a465d;
+  --color-slate-400: #7d8aa0;
+  --color-slate-500: #98a4b8;
+  --color-slate-600: #b4bfcf;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+
+  --color-blue-50: rgb(59 130 246 / 0.14);
+  --color-blue-100: rgb(59 130 246 / 0.22);
+  --color-blue-200: rgb(59 130 246 / 0.35);
+  --color-rose-50: rgb(244 63 94 / 0.12);
+  --color-rose-100: rgb(244 63 94 / 0.2);
+  --color-rose-200: rgb(244 63 94 / 0.35);
+  --color-amber-50: rgb(245 158 11 / 0.12);
+  --color-amber-200: rgb(245 158 11 / 0.35);
+  --color-amber-900: #fde68a;
+  --color-emerald-50: rgb(16 185 129 / 0.12);
+  --color-emerald-200: rgb(16 185 129 / 0.35);
+  --color-sky-50: rgb(14 165 233 / 0.12);
+  --color-sky-200: rgb(14 165 233 / 0.35);
+  --color-violet-50: rgb(139 92 246 / 0.14);
+  --color-violet-200: rgb(139 92 246 / 0.38);
+  --color-pink-50: rgb(236 72 153 / 0.12);
+  --color-pink-200: rgb(236 72 153 / 0.35);
+  --color-orange-50: rgb(249 115 22 / 0.12);
+  --color-orange-200: rgb(249 115 22 / 0.35);
+  --color-indigo-50: rgb(99 102 241 / 0.14);
+  --color-indigo-200: rgb(99 102 241 / 0.38);
+  --color-green-50: rgb(34 197 94 / 0.12);
+  --color-green-200: rgb(34 197 94 / 0.35);
+}
+
+/* Accent text needs a lighter shade to stay readable on dark surfaces. */
+html[data-theme="dark"] .text-blue-600,
+html[data-theme="dark"] .text-blue-700 { color: #60a5fa; }
+html[data-theme="dark"] .text-rose-600 { color: #fb7185; }
+html[data-theme="dark"] .text-amber-600 { color: #fbbf24; }
+html[data-theme="dark"] .text-emerald-600 { color: #34d399; }
+html[data-theme="dark"] .text-sky-600 { color: #38bdf8; }
+html[data-theme="dark"] .text-violet-600 { color: #a78bfa; }
+html[data-theme="dark"] .text-pink-600 { color: #f472b6; }
+html[data-theme="dark"] .text-orange-600 { color: #fb923c; }
+html[data-theme="dark"] .text-indigo-600 { color: #818cf8; }
+html[data-theme="dark"] .text-green-600 { color: #4ade80; }
+
+/* Each page manages its own scrolling inside a fixed, full-window layout. */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
 }
 
 body {
-  font-family: "Ubuntu", sans-serif;
-  font-weight: 500;
+  background: var(--color-canvas);
+  color: var(--color-slate-800);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
 }
 
-html[data-theme="dark"] body {
-  background: #0f172a;
-  color: #e2e8f0;
-}
-html[data-theme="dark"] .bg-white,
-html[data-theme="dark"] .bg-\[\#fafafa\] {
-  background-color: #172033 !important;
-}
-html[data-theme="dark"] .bg-white\/60,
-html[data-theme="dark"] .bg-white\/40 {
-  background-color: #172033 !important;
-}
-html[data-theme="dark"] [class*="border-slate-"] {
-  border-color: #334155 !important;
-}
-html[data-theme="dark"] [class*="text-slate-900"],
-html[data-theme="dark"] [class*="text-slate-800"] {
-  color: #e2e8f0 !important;
-}
-html[data-theme="dark"] [class*="text-slate-700"],
-html[data-theme="dark"] [class*="text-slate-600"],
-html[data-theme="dark"] [class*="text-slate-500"] {
-  color: #cbd5e1 !important;
-}
-html[data-theme="dark"] input,
-html[data-theme="dark"] textarea,
-html[data-theme="dark"] select {
-  background-color: #1e293b;
-  color: #e2e8f0;
-  border-color: #475569;
+/* Content the user may want to select and copy by hand. */
+input,
+textarea,
+pre,
+.selectable {
+  user-select: text;
 }
 
 button {
-  @apply hover:cursor-pointer;
+  @apply hover:cursor-pointer disabled:cursor-not-allowed;
 }
 
-.font-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+/* macOS hidden-inset title bar: these regions drag the window. */
+.drag {
+  -webkit-app-region: drag;
+}
+.drag :is(button, input, select, textarea, a, label) {
+  -webkit-app-region: no-drag;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-slate-300);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+kbd {
+  font-family: var(--font-sans);
 }
