@@ -271,8 +271,8 @@ const History = () => {
       <Sidebar />
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="drag flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-surface px-4">
-          <h1 className="whitespace-nowrap font-semibold text-slate-900">Clipboard History</h1>
+        <header className="drag flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/70 bg-surface px-5">
+          <h1 className="whitespace-nowrap text-[17px] font-semibold text-slate-900">Clipboard History</h1>
           <div className="flex items-center gap-2">
             <SearchBar
               inputRef={searchRef}
@@ -294,8 +294,8 @@ const History = () => {
         </header>
 
         <div className="flex min-h-0 flex-1">
-          <aside className="w-48 shrink-0 overflow-y-auto border-r border-slate-200 bg-surface p-3">
-            <div className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+          <aside className="w-48 shrink-0 overflow-y-auto border-r border-slate-200/70 bg-surface p-3">
+            <div className="mb-2 mt-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
               Types
             </div>
 
@@ -318,7 +318,7 @@ const History = () => {
                       aria-pressed={active}
                       className={`group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                         active
-                          ? "bg-slate-100 text-slate-900"
+                          ? "bg-blue-50 text-blue-700"
                           : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
                       }`}
                     >
@@ -326,7 +326,7 @@ const History = () => {
                         <Icon
                           className={`h-4 w-4 shrink-0 transition-colors ${
                             active
-                              ? "text-slate-800"
+                              ? "text-blue-600"
                               : "text-slate-400 group-hover:text-slate-600"
                           }`}
                         />
@@ -334,7 +334,13 @@ const History = () => {
                       </span>
 
                       {count > 0 && (
-                        <span className="text-[11px] tabular-nums text-slate-400">
+                        <span
+                          className={`rounded-full px-1.5 py-px text-[10px] font-medium tabular-nums ${
+                            active
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
                           {count}
                         </span>
                       )}
@@ -345,7 +351,7 @@ const History = () => {
             </ul>
           </aside>
 
-          <section className="min-w-0 flex-1 overflow-y-auto px-5 py-4">
+          <section className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
             <div className="mx-auto max-w-3xl">
               {!loaded ? null : filtered.length === 0 ? (
                 totalCount === 0 && !query ? (
@@ -390,7 +396,7 @@ const History = () => {
                       onClick={() =>
                         setVisibleLimit((limit) => limit + PAGE_SIZE)
                       }
-                      className="my-3 w-full rounded-lg border border-slate-200 bg-surface px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                      className="my-3 w-full rounded-xl border border-slate-200/80 bg-surface px-4 py-2.5 text-sm font-medium text-slate-600 shadow-card transition hover:text-slate-900 hover:shadow-lift"
                     >
                       Load older items (
                       {filtered.length - visibleItems.length} remaining)

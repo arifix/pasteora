@@ -55,4 +55,12 @@ contextBridge.exposeInMainWorld("pasteora", {
   // DATA
   exportData: () => ipcRenderer.invoke("data:export"),
   importData: () => ipcRenderer.invoke("data:import"),
+
+  // CLOUD BACKUP (Google Drive)
+  backupStatus: () => ipcRenderer.invoke("backup:status"),
+  connectBackup: () => ipcRenderer.invoke("backup:connect"),
+  disconnectBackup: () => ipcRenderer.invoke("backup:disconnect"),
+  runBackup: () => ipcRenderer.invoke("backup:run"),
+  listBackups: () => ipcRenderer.invoke("backup:list"),
+  restoreBackup: (fileId) => ipcRenderer.invoke("backup:restore", fileId),
 });

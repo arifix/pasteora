@@ -15,7 +15,7 @@ const SearchBar = ({ value, onChange, resultCount, inputRef, onKeyDown }) => {
           placeholder="Search clipboard history…"
           aria-label="Search clipboard history"
           spellCheck={false}
-          className="w-full rounded-lg border border-slate-200 bg-canvas py-1.5 pl-9 pr-14 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-surface focus:ring-2 focus:ring-blue-100 [&::-webkit-search-cancel-button]:hidden"
+          className="w-full rounded-xl border border-slate-200/80 bg-canvas py-2 pl-9 pr-14 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-surface focus:ring-2 focus:ring-blue-100 [&::-webkit-search-cancel-button]:hidden"
         />
         {value ? (
           <button
@@ -27,7 +27,7 @@ const SearchBar = ({ value, onChange, resultCount, inputRef, onKeyDown }) => {
             <X className="h-4 w-4" />
           </button>
         ) : (
-          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 px-1.5 text-[10px] text-slate-400">
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-surface px-1.5 py-px text-[10px] font-medium text-slate-400">
             {modKey()}F
           </kbd>
         )}

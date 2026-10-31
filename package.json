@@ -19,6 +19,8 @@
     "wait-on": "^9.1.0"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
     "better-sqlite3": "^13.0.3",
     "lucide-react": "^1.31.0",
     "motion": "^13.2.0",
@@ -29,17 +31,41 @@
   "build": {
     "appId": "net.arif-khan.pasteora",
     "productName": "Pasteora",
-    "directories": { "output": "release" },
-    "files": ["dist/**/*", "electron/**/*", "assets/**/*", "package.json"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "icon": "assets/icon_big.png",
       "category": "public.app-category.utilities",
       "identity": "-",
       "hardenedRuntime": false
     },
-    "dmg": { "contents": [{ "x": 130, "y": 220 }, { "x": 410, "y": 220, "type": "link", "path": "/Applications" }] },
-    "asarUnpack": ["**/*.node"],
+    "dmg": {
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "asarUnpack": [
+      "**/*.node"
+    ],
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,

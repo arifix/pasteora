@@ -74,6 +74,15 @@ const {
   setClipboardSnapshot,
 } = require("./clipboardWatcher");
 
+const {
+  createDeviceId,
+  getDeviceName,
+  isDeviceId,
+  dateStamp,
+} = require("./cloudBackup");
+
+const googleDrive = require("./googleDrive");
+
 // ============================================================
 // Global State
 // ============================================================
@@ -82,7 +91,11 @@ let mainWindow = null;
 let tray = null;
 let databaseCleanupInterval = null;
 let registeredShortcut = null;
+let cloudBackupTimer = null;
 const DATABASE_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
+// Snapshots are once per calendar day; checking a few times a day is enough to
+// catch the day rolling over and to cover a computer that was asleep at midnight.
+const CLOUD_BACKUP_CHECK_MS = 60 * 60 * 1000;
 const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
 const MAX_IMPORT_FILE_BYTES = 256 * 1024 * 1024;
 const SHORTCUT_OPTIONS = [
@@ -103,7 +116,13 @@ const DEFAULT_SETTINGS = {
   appearance: "system",
   copyOnClick: false,
   notifications: true,
+  googleDriveBackup: false,
+  googleBackupLastAt: "",
+  deviceId: "",
 };
+// Set only by the main process: the renderer can toggle Google Drive backup on
+// and off, but the backup timestamp and device ID are managed here.
+const MAIN_ONLY_SETTINGS = new Set(["googleBackupLastAt", "deviceId"]);
 let appSettings = { ...DEFAULT_SETTINGS };
 
 // Settings arrive from the renderer and from preferences.json on disk. Coerce
@@ -125,6 +144,13 @@ function normalizeSetting(key, value) {
     case "globalShortcut":
       if (SHORTCUT_OPTIONS.includes(value)) return value;
       throw new TypeError("Invalid shortcut");
+    case "googleBackupLastAt":
+      if (value === "" || (typeof value === "string" && !Number.isNaN(Date.parse(value))))
+        return value;
+      throw new TypeError("Invalid backup date");
+    case "deviceId":
+      if (value === "" || isDeviceId(value)) return value;
+      throw new TypeError("Invalid device ID");
     default:
       if (typeof value === "boolean") return value;
       throw new TypeError(`Invalid value for preference: ${key}`);
@@ -167,6 +193,12 @@ function loadSettings() {
       }
     }
   }
+  // The device ID is derived once and then kept, so it stays stable even if
+  // macOS later reports a different (private) network address.
+  if (!appSettings.deviceId) {
+    appSettings.deviceId = createDeviceId();
+    saveSettings();
+  }
   nativeTheme.themeSource = appSettings.appearance;
   setIgnoreDuplicates(appSettings.ignoreDuplicates);
   setSkipSensitive(appSettings.skipSensitive);
@@ -193,7 +225,39 @@ function getPublicSettings() {
     loginItemStatus: login.status,
     loginAtLogin: login.openAtLogin,
     globalShortcutActive: Boolean(registeredShortcut),
+    deviceName: getDeviceName(),
   };
+}
+
+// ============================================================
+// Cloud Backup
+// ============================================================
+
+// Writes this device's backup into the chosen synced folder. Scheduled runs
+// skip the write when nothing changed since the last backup.
+async function runCloudBackup() {
+  const result = await googleDrive.uploadSnapshot(
+    appSettings.deviceId,
+    getDeviceName(),
+    exportBackup(),
+  );
+  appSettings.googleBackupLastAt = new Date().toISOString();
+  saveSettings();
+  notifySettingsChanged();
+  return result;
+}
+
+// Runs at most once per calendar day: today's snapshot is skipped if it was
+// already uploaded (for example after a restart later the same day).
+async function runScheduledCloudBackup() {
+  if (!appSettings.googleDriveBackup || !googleDrive.getStatus().connected) return;
+  const last = appSettings.googleBackupLastAt;
+  if (last && dateStamp(new Date(Date.parse(last))) === dateStamp()) return;
+  try {
+    await runCloudBackup();
+  } catch (error) {
+    console.error("Scheduled cloud backup failed:", error);
+  }
 }
 
 function notifySettingsChanged() {
@@ -746,8 +810,18 @@ handleIpc("clips:increase-view-count", (_, id) => incrementViewCount(validateId(
 
 handleIpc("app:settings:get", () => getPublicSettings());
 handleIpc("app:settings:set", (_, key, value) => {
-  if (typeof key !== "string" || !Object.hasOwn(DEFAULT_SETTINGS, key))
+  if (
+    typeof key !== "string" ||
+    !Object.hasOwn(DEFAULT_SETTINGS, key) ||
+    MAIN_ONLY_SETTINGS.has(key)
+  )
     throw new Error("Unknown preference");
+  if (
+    key === "googleDriveBackup" &&
+    value === true &&
+    !googleDrive.getStatus().connected
+  )
+    throw new Error("Connect your Google account first");
 
   const nextValue = normalizeSetting(key, value);
   const previousValue = appSettings[key];
@@ -791,6 +865,11 @@ handleIpc("app:settings:set", (_, key, value) => {
     }
   }
   saveSettings();
+  if (key === "googleDriveBackup" && nextValue) {
+    runCloudBackup().catch((error) =>
+      console.error("Cloud backup failed:", error),
+    );
+  }
   return {
     ...getPublicSettings(),
     loginItemStatus: loginStatus?.status ?? getLaunchAtStartupStatus().status,
@@ -927,6 +1006,42 @@ handleIpc("data:import", async () => {
 });
 
 // ============================================================
+// IPC - Cloud Backup (Google Drive)
+// ============================================================
+
+handleIpc("backup:status", () => ({
+  configured: googleDrive.isConfigured(),
+  ...googleDrive.getStatus(),
+}));
+
+handleIpc("backup:connect", async () => {
+  const result = await googleDrive.connect();
+  notifySettingsChanged();
+  return result;
+});
+
+handleIpc("backup:disconnect", () => {
+  googleDrive.disconnect();
+  appSettings.googleDriveBackup = false;
+  saveSettings();
+  notifySettingsChanged();
+  return { connected: false };
+});
+
+handleIpc("backup:run", () => runCloudBackup());
+
+handleIpc("backup:list", () => googleDrive.listSnapshots(appSettings.deviceId));
+
+handleIpc("backup:restore", async (_, fileId) => {
+  const data = await googleDrive.downloadSnapshot(fileId);
+  const result = importBackup(data);
+  runCleanup();
+  updateTrayMenu();
+  notifyClipsChanged();
+  return result;
+});
+
+// ============================================================
 // Security Hardening
 // ============================================================
 
@@ -949,7 +1064,10 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => false);
 
   loadSettings();
+  googleDrive.loadTokens();
   databaseCleanupInterval = setInterval(runCleanup, DATABASE_CLEANUP_INTERVAL_MS);
+  cloudBackupTimer = setInterval(runScheduledCloudBackup, CLOUD_BACKUP_CHECK_MS);
+  runScheduledCloudBackup();
   try {
     if (
       appSettings.launchAtStartup &&
@@ -1009,6 +1127,10 @@ app.on("before-quit", () => {
   if (databaseCleanupInterval) {
     clearInterval(databaseCleanupInterval);
     databaseCleanupInterval = null;
+  }
+  if (cloudBackupTimer) {
+    clearInterval(cloudBackupTimer);
+    cloudBackupTimer = null;
   }
 });
 

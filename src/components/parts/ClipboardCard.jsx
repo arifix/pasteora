@@ -9,12 +9,17 @@ import {
   cssColor,
 } from "../../utils/helper";
 
+// Types that read as prose are shown in the UI font; everything else is
+// shown in a monospace block.
+const PROSE_TYPES = new Set(["text", "email", "markdown"]);
+
 const ClipboardCard = ({ item, active, onSelect }) => {
   const [copied, setCopied] = useState(false);
   const meta = getTypeMeta(item.type);
   const Icon = meta.icon;
   const lines = item.lineCount;
   const swatch = item.type === "color" ? cssColor(item.preview) : null;
+  const prose = PROSE_TYPES.has(item.type);
 
   const handleCopy = (e) => {
     e.stopPropagation();
@@ -47,21 +52,19 @@ const ClipboardCard = ({ item, active, onSelect }) => {
       role="option"
       aria-selected={active}
       onClick={() => onSelect(item.id)}
-      className={`group relative mb-2 cursor-pointer rounded-xl border px-4 py-3 transition-all duration-150 ${
+      className={`group relative mb-2.5 cursor-pointer rounded-2xl border bg-surface px-4 py-3.5 transition-all duration-150 ${
         active
-          ? "border-blue-300 bg-surface shadow-sm ring-2 ring-blue-100"
-          : "border-slate-200/80 bg-surface hover:border-slate-300"
+          ? "border-blue-300 shadow-lift ring-4 ring-blue-100"
+          : "border-slate-200/70 shadow-card hover:border-slate-300/80 hover:shadow-lift"
       }`}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <span
-          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${meta.badge}`}
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${meta.badge}`}
         >
           <Icon className={`h-3.5 w-3.5 ${meta.accent}`} />
         </span>
-        <span
-          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${meta.badge}`}
-        >
+        <span className={`text-xs font-semibold ${meta.accent}`}>
           {meta.label}
         </span>
         {swatch && (
@@ -85,14 +88,16 @@ const ClipboardCard = ({ item, active, onSelect }) => {
       </div>
 
       <p
-        className={`mt-2.5 line-clamp-3 whitespace-pre-wrap break-all font-mono text-xs leading-relaxed ${
-          active ? "text-slate-700" : "text-slate-500"
+        className={`mt-3 line-clamp-3 whitespace-pre-wrap leading-relaxed ${
+          prose
+            ? "break-words text-[13.5px] text-slate-800"
+            : "break-all rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700"
         }`}
       >
         {truncate(item.preview, 180)}
       </p>
 
-      <div className="mt-2 flex h-7 items-center justify-between">
+      <div className="mt-2.5 flex h-7 items-center justify-between">
         <span className="text-[11px] tabular-nums text-slate-400">
           {lines} {lines === 1 ? "line" : "lines"} · {formatByteCount(item.sizeBytes)}
           {item.copy_count > 1 && <> · copied {item.copy_count}×</>}
@@ -126,7 +131,7 @@ const ClipboardCard = ({ item, active, onSelect }) => {
             className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
               copied
                 ? "bg-emerald-50 text-emerald-600"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                : "bg-blue-600 text-white shadow-sm hover:bg-blue-700"
             }`}
           >
             {copied ? (

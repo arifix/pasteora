@@ -13,35 +13,37 @@ const Sidebar = () => {
   const toggleMonitoring = () =>
     updateSetting("clipboardMonitoring", !monitoring)
       .then(() =>
-        toast(monitoring ? "Clipboard monitoring paused" : "Monitoring resumed"),
+        toast(
+          monitoring ? "Clipboard monitoring paused" : "Monitoring resumed",
+        ),
       )
       .catch(() => toast.error("Could not change clipboard monitoring"));
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200/80 bg-surface">
+    <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200/70 bg-sidebar">
       {/* Leaves room for the macOS traffic lights and drags the window. */}
       <div className={`drag px-5 pb-5 ${isMac() ? "pt-12" : "pt-5"}`}>
         <div className="flex items-center gap-3">
-          <img src={icon} alt="" className="h-9 w-9" draggable={false} />
+          <img
+            src={icon}
+            alt=""
+            className="h-9 w-9 rounded-[10px] shadow-card"
+            draggable={false}
+          />
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold tracking-tight text-slate-900">
               Pasteora
             </h2>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              Clipboard manager
-            </p>
+            <p className="text-[11px] text-slate-500">Clipboard manager</p>
           </div>
         </div>
       </div>
 
-      <nav
-        aria-label="Main"
-        className="flex flex-col gap-2 border-t border-slate-100 px-3 py-4"
-      >
-        <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+      <nav aria-label="Main" className="flex flex-col gap-2 px-3 pb-4">
+        <p className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
           Workspace
         </p>
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-0.5">
           {menuItems.map(({ id, label, icon: Icon }, index) => {
             const active = currentPage === id;
 
@@ -51,15 +53,21 @@ const Sidebar = () => {
                   type="button"
                   onClick={() => setCurrentPage(id)}
                   aria-current={active ? "page" : undefined}
-                  className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
+                  className={`group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-all ${
                     active
-                      ? "bg-blue-50 text-blue-700"
-                      : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                      ? "bg-surface text-slate-900 shadow-card ring-1 ring-slate-200/70"
+                      : "text-slate-500 hover:bg-surface/60 hover:text-slate-800"
                   }`}
                 >
-                  <Icon
-                    className={`h-4 w-4 ${active ? "text-blue-600" : "text-slate-400"}`}
-                  />
+                  <span
+                    className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
+                      active
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-400 group-hover:text-slate-600"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
                   <span className="flex-1 text-left">{label}</span>
                   <kbd className="text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100">
                     {modKey()}
@@ -72,13 +80,17 @@ const Sidebar = () => {
         </ul>
       </nav>
 
-      <div className="mt-auto space-y-3 border-t border-slate-100 px-4 py-4">
+      <div className="mt-auto space-y-3 px-3 py-4">
         <button
           type="button"
           onClick={toggleMonitoring}
           disabled={!settings}
-          title={monitoring ? "Pause clipboard monitoring" : "Resume clipboard monitoring"}
-          className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-left transition hover:bg-slate-50"
+          title={
+            monitoring
+              ? "Pause clipboard monitoring"
+              : "Resume clipboard monitoring"
+          }
+          className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200/70 bg-surface px-3 py-2.5 text-left shadow-card transition hover:shadow-lift"
         >
           <span className="relative flex h-2 w-2">
             {monitoring && (
@@ -99,7 +111,7 @@ const Sidebar = () => {
             </span>
           </span>
         </button>
-        <p className="text-center text-[11px] text-slate-400">
+        <p className="text-center text-sm text-slate-500">
           Crafted by{" "}
           <span className="font-medium text-slate-600">Arif Khan</span>
         </p>

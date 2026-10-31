@@ -5,6 +5,8 @@ import Sidebar from "../components/Sidebar";
 import PreferenceSection from "../components/parts/PreferenceSection";
 import PreferenceRow from "../components/parts/PreferenceRow";
 import PreferenceToggle from "../components/parts/PreferenceToggle";
+import Select from "../components/parts/PreferenceSelect";
+import CloudBackupSection from "../components/parts/CloudBackupSection";
 import ConfirmModal from "../components/modal/ConfirmModal";
 import { appContext } from "../contexts/appContext";
 import { formatShortcut, ipcErrorMessage, isMac } from "../utils/helper";
@@ -15,17 +17,6 @@ const SHORTCUTS = [
   "CommandOrControl+Shift+Space",
   "",
 ];
-
-const Select = ({ value, onChange, label, children }) => (
-  <select
-    value={value}
-    aria-label={label}
-    onChange={(event) => onChange(event.target.value)}
-    className="rounded-md border border-slate-200 bg-surface px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-400"
-  >
-    {children}
-  </select>
-);
 
 const Preferences = () => {
   const { settings, updateSetting } = useContext(appContext);
@@ -225,6 +216,7 @@ const Preferences = () => {
               />
             </PreferenceRow>
           </PreferenceSection>
+          <CloudBackupSection settings={settings} update={update} />
           <section>
             <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
               Data
