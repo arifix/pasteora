@@ -31,7 +31,7 @@ const Sidebar = () => {
             draggable={false}
           />
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold tracking-tight text-slate-900">
+            <h2 className="font-display text-[17px] font-bold text-slate-900">
               Pasteora
             </h2>
             <p className="text-[11px] text-slate-500">Clipboard manager</p>

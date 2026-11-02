@@ -65,7 +65,7 @@ const Preferences = () => {
         <div className="drag h-8 shrink-0" />
         <div className="mx-auto w-full max-w-3xl px-6 pb-7">
           <div className="mb-7">
-            <h1 className="text-lg font-semibold text-slate-900">
+            <h1 className="text-[22px] font-bold text-slate-900">
               Preferences
             </h1>
             <p className="mt-1 text-sm text-slate-500">

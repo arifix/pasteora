@@ -176,7 +176,7 @@ const Snippets = () => {
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-600">
                 Your library
               </p>
-              <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">
+              <h1 className="mt-1 text-[22px] font-bold text-slate-900">
                 Saved snippets
               </h1>
               <p className="mt-1 text-sm text-slate-500">
@@ -263,7 +263,7 @@ const Snippets = () => {
             <div className="mx-auto max-w-5xl">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900">
+                  <h2 className="font-display text-[17px] font-bold text-slate-900">
                     {currentFolder?.name ?? "All snippets"}
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">

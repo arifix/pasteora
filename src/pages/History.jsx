@@ -272,7 +272,7 @@ const History = () => {
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="drag flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/70 bg-surface px-5">
-          <h1 className="whitespace-nowrap text-[17px] font-semibold text-slate-900">Clipboard History</h1>
+          <h1 className="whitespace-nowrap text-[22px] font-bold text-slate-900">Clipboard History</h1>
           <div className="flex items-center gap-2">
             <SearchBar
               inputRef={searchRef}
