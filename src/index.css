@@ -78,6 +78,8 @@ html[data-theme="dark"] {
   --color-sky-200: rgb(14 165 233 / 0.35);
   --color-violet-50: rgb(139 92 246 / 0.14);
   --color-violet-200: rgb(139 92 246 / 0.38);
+  --color-fuchsia-50: rgb(217 70 239 / 0.13);
+  --color-fuchsia-200: rgb(217 70 239 / 0.36);
   --color-pink-50: rgb(236 72 153 / 0.12);
   --color-pink-200: rgb(236 72 153 / 0.35);
   --color-orange-50: rgb(249 115 22 / 0.12);
@@ -96,6 +98,7 @@ html[data-theme="dark"] .text-amber-600 { color: #fbbf24; }
 html[data-theme="dark"] .text-emerald-600 { color: #34d399; }
 html[data-theme="dark"] .text-sky-600 { color: #38bdf8; }
 html[data-theme="dark"] .text-violet-600 { color: #a78bfa; }
+html[data-theme="dark"] .text-fuchsia-600 { color: #e879f9; }
 html[data-theme="dark"] .text-pink-600 { color: #f472b6; }
 html[data-theme="dark"] .text-orange-600 { color: #fb923c; }
 html[data-theme="dark"] .text-indigo-600 { color: #818cf8; }

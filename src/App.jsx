@@ -107,6 +107,7 @@ const App = () => {
       currentPage,
       setCurrentPage,
       settings,
+      setSettings,
       updateSetting,
       searchFocusToken,
     };

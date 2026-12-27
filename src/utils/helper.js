@@ -50,16 +50,27 @@ export const isMac = () => window.pasteora?.platform === "darwin";
 
 export const modKey = () => (isMac() ? "⌘" : "Ctrl+");
 
+const MAC_ORDER = ["⌃", "⌥", "⇧", "⌘"];
+// Modifiers in macOS order; the key itself (and Windows names) keep their place last.
+const macRank = (part) => {
+  const index = MAC_ORDER.indexOf(part);
+  return index === -1 ? MAC_ORDER.length : index;
+};
+
 export const formatShortcut = (accelerator) => {
   if (!accelerator) return "Off";
   return accelerator
     .split("+")
     .map((part) => {
       if (part === "CommandOrControl") return isMac() ? "⌘" : "Ctrl";
+      if (part === "Command") return "⌘";
+      if (part === "Control") return isMac() ? "⌃" : "Ctrl";
       if (part === "Shift") return isMac() ? "⇧" : "Shift";
       if (part === "Alt") return isMac() ? "⌥" : "Alt";
       return part;
     })
+    // macOS lists modifiers as ⌃⌥⇧⌘.
+    .sort((a, b) => macRank(a) - macRank(b))
     .join(isMac() ? "" : "+");
 };
 

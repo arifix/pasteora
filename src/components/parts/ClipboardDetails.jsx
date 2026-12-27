@@ -13,14 +13,17 @@ import {
   Repeat,
   ExternalLink,
   BookmarkPlus,
+  ClipboardPaste,
   HardDrive,
   History as HistoryIcon,
 } from "lucide-react";
 import Stat from "../parts/Stat";
+import { useClipImage } from "../../hooks/useClipImage";
 import {
   formatFullDate,
   formatByteCount,
   cssColor,
+  isMac,
   modKey,
 } from "../../utils/helper";
 import toast from "react-hot-toast";
@@ -29,11 +32,13 @@ import toast from "react-hot-toast";
 // is still copied; only the preview is limited.
 const MAX_PREVIEW_LINES = 2000;
 
-const ClipboardDetails = ({ item, onClose, onSaveSnippet }) => {
+const ClipboardDetails = ({ item, onClose, onSaveSnippet, onPaste }) => {
   const [copied, setCopied] = useState(false);
   const [clip, setClip] = useState(null);
   const meta = getTypeMeta(item.type);
   const Icon = meta.icon;
+  const isImage = item.type === "image";
+  const image = useClipImage(item.id, isImage);
 
   // List rows only carry a preview, so load the full record for this pane.
   // `item` changes identity whenever history refreshes, which keeps the
@@ -123,7 +128,20 @@ const ClipboardDetails = ({ item, onClose, onSaveSnippet }) => {
             style={{ backgroundColor: swatch }}
           />
         )}
-        {content === null ? (
+        {isImage ? (
+          <div className="flex min-h-40 items-center justify-center rounded-lg border border-slate-200 bg-[repeating-conic-gradient(var(--color-slate-100)_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-2">
+            {image ? (
+              <img
+                src={image}
+                alt={content ?? item.preview}
+                draggable={false}
+                className="max-h-[60vh] max-w-full object-contain"
+              />
+            ) : (
+              <div className="h-24 w-full animate-pulse rounded bg-slate-100" />
+            )}
+          </div>
+        ) : content === null ? (
           <div className="space-y-2 p-2" aria-busy="true">
             {[80, 95, 60].map((width) => (
               <div
@@ -169,8 +187,12 @@ const ClipboardDetails = ({ item, onClose, onSaveSnippet }) => {
           />
           <Stat
             icon={Hash}
-            label="Lines"
-            value={item.lineCount.toLocaleString()}
+            label={isImage ? "Dimensions" : "Lines"}
+            value={
+              isImage
+                ? item.preview.replace(/^Image\s*/, "")
+                : item.lineCount.toLocaleString()
+            }
           />
           <Stat
             icon={HardDrive}
@@ -210,14 +232,20 @@ const ClipboardDetails = ({ item, onClose, onSaveSnippet }) => {
               </>
             )}
           </button>
+          <IconButton
+            title={isMac() ? "Paste into previous app (⇧Enter)" : "Copy and hide Pasteora (⇧Enter)"}
+            onClick={() => onPaste(item.id)}
+          >
+            <ClipboardPaste className="h-4 w-4" />
+          </IconButton>
           {link && (
             <IconButton title="Open link in browser" onClick={openLink}>
               <ExternalLink className="h-4 w-4" />
             </IconButton>
           )}
           <IconButton
-            title="Save as snippet"
-            disabled={content === null}
+            title={isImage ? "Images cannot be saved as snippets" : "Save as snippet"}
+            disabled={content === null || isImage}
             onClick={() => onSaveSnippet(content)}
           >
             <BookmarkPlus className="h-4 w-4" />

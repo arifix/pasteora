@@ -177,8 +177,8 @@ const Account = () => {
               />
               <AccountSettingRow
                 icon={Cloud}
-                title="Cloud sync unavailable"
-                description="Pasteora does not have a sync service configured yet. Your clips remain local."
+                title="Daily backup to Google Drive or Dropbox"
+                description="Set up in Preferences → Daily Backup by choosing a synced folder. There is no Pasteora online account and no live sync between devices."
               />
             </div>
           </section>

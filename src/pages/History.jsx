@@ -152,6 +152,16 @@ const History = () => {
     [copyOnClick],
   );
 
+  // Copy, hide Pasteora and paste into the app that was active before it
+  // (macOS); elsewhere the item is copied and the window hidden.
+  const pasteClip = useCallback(
+    (id) =>
+      window.pasteora
+        .pasteClip(id)
+        .catch(() => toast.error("Could not paste item")),
+    [],
+  );
+
   const moveSelection = useCallback(
     (delta) => {
       if (!visibleItems.length) return;
@@ -189,6 +199,9 @@ const History = () => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         moveSelection(event.key === "ArrowDown" ? 1 : -1);
+      } else if (event.key === "Enter" && event.shiftKey && selectedClipId) {
+        event.preventDefault();
+        pasteClip(selectedClipId);
       } else if (event.key === "Enter" && selectedClipId) {
         event.preventDefault();
         window.pasteora
@@ -216,7 +229,7 @@ const History = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [moveSelection, selectedClipId, visibleItems, query]);
+  }, [moveSelection, pasteClip, selectedClipId, visibleItems, query]);
 
   const openSaveSnippet = async (content) => {
     try {
@@ -404,7 +417,8 @@ const History = () => {
                   )}
                   <p className="py-3 text-center text-[11px] text-slate-400">
                     <kbd>↑</kbd> <kbd>↓</kbd> select · <kbd>Enter</kbd> copy ·{" "}
-                    <kbd>{modKey()}⌫</kbd> delete · <kbd>Esc</kbd> close
+                    <kbd>⇧Enter</kbd> paste · <kbd>{modKey()}⌫</kbd> delete ·{" "}
+                    <kbd>Esc</kbd> close
                   </p>
                 </>
               )}
@@ -428,6 +442,7 @@ const History = () => {
                 item={clipboardSelected}
                 onClose={() => setSelectedClipId(null)}
                 onSaveSnippet={openSaveSnippet}
+                onPaste={pasteClip}
               />
             </div>
           </motion.div>

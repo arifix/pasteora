@@ -49,6 +49,7 @@ const CLIP_TYPES = new Set([
   "sql",
   "yaml",
   "csv",
+  "image",
 ]);
 const PREVIEW_CHARS = 400;
 const MAX_IMPORT_CONTENT_BYTES = 2 * 1024 * 1024;
@@ -144,6 +145,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_snippets_items_sort_order ON snippets_items(folder_id, sort_order);
 `);
 
+// Image clips (added in 1.2): the PNG and a small preview live beside the row.
+// Their `content` is a searchable label such as "Image 1280×720".
+{
+  const columns = new Set(db.prepare("PRAGMA table_info(clips)").all().map((c) => c.name));
+  if (!columns.has("image")) db.exec("ALTER TABLE clips ADD COLUMN image BLOB");
+  if (!columns.has("thumbnail")) db.exec("ALTER TABLE clips ADD COLUMN thumbnail BLOB");
+}
+
 // Older releases used a unique content hash, which prevented disabling duplicate grouping.
 db.exec(
   "DROP INDEX IF EXISTS idx_clips_content_hash; CREATE INDEX idx_clips_content_hash ON clips(content_hash);",
@@ -156,7 +165,7 @@ const CLIP_LIST_COLUMNS = `
   id,
   substr(content, 1, ${PREVIEW_CHARS}) AS preview,
   length(content) > ${PREVIEW_CHARS} AS is_truncated,
-  length(CAST(content AS BLOB)) AS size_bytes,
+  CASE WHEN image IS NOT NULL THEN length(image) ELSE length(CAST(content AS BLOB)) END AS size_bytes,
   length(content) - length(replace(content, char(10), '')) + 1 AS line_count,
   type,
   is_pinned,
@@ -237,6 +246,52 @@ function addClip(content, type = "text", ignoreDuplicates = true) {
   return { ...getClip(id), isNew: true };
 }
 
+// Store a copied image. `png` and `thumbnail` are PNG buffers; duplicates are
+// matched on the image bytes.
+function addImageClip(png, thumbnail, width, height, ignoreDuplicates = true) {
+  if (!Buffer.isBuffer(png) || !png.length) return null;
+  const contentHash = generateContentHash(png);
+  const now = new Date().toISOString();
+
+  const existing =
+    ignoreDuplicates &&
+    db
+      .prepare("SELECT id FROM clips WHERE content_hash = ? AND type = 'image' LIMIT 1")
+      .get(contentHash);
+  if (existing) {
+    db.prepare(
+      `UPDATE clips SET copy_count = copy_count + 1, last_copied_at = ?, updated_at = ?
+       WHERE id = ?`,
+    ).run(now, now, existing.id);
+    return { ...getClip(existing.id), isNew: false };
+  }
+
+  const id = generateId();
+  db.prepare(
+    `INSERT INTO clips (id, content, content_hash, type, is_pinned, copy_count, view_count,
+       created_at, updated_at, last_copied_at, last_viewed_at, deleted_at, image, thumbnail)
+     VALUES (?, ?, ?, 'image', 0, 1, 0, ?, ?, ?, NULL, NULL, ?, ?)`,
+  ).run(id, `Image ${width}×${height}`, contentHash, now, now, now, png, thumbnail);
+  return { ...getClip(id), isNew: true };
+}
+
+function getClipImage(id) {
+  return db.prepare("SELECT image FROM clips WHERE id = ? AND type = 'image'").get(id)?.image;
+}
+
+function getClipThumbnail(id) {
+  return db
+    .prepare("SELECT thumbnail FROM clips WHERE id = ? AND type = 'image'")
+    .get(id)?.thumbnail;
+}
+
+// What copying a clip needs: its text, or its image bytes.
+function getClipForCopy(id) {
+  return db
+    .prepare("SELECT type, content, image FROM clips WHERE id = ? AND deleted_at IS NULL")
+    .get(id);
+}
+
 function getClips() {
   return db
     .prepare(
@@ -249,10 +304,11 @@ function getClips() {
 }
 
 function getRecentClips(limit = 100) {
-  const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit) || 100)));
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 100)));
   return db
     .prepare(
-      `SELECT id, substr(content, 1, 200) AS content, type, is_pinned
+      `SELECT id, substr(content, 1, 300) AS content, type, is_pinned,
+              CASE WHEN type = 'image' THEN thumbnail END AS thumbnail
        FROM clips
        WHERE deleted_at IS NULL
        ORDER BY ${CLIP_LIST_ORDER}
@@ -265,7 +321,10 @@ function getClip(id) {
   return db
     .prepare(
       `
-      SELECT *, COALESCE(last_copied_at, created_at) AS last_used_at
+      SELECT id, content, content_hash, type, is_pinned, copy_count, view_count,
+             created_at, updated_at, last_copied_at, last_viewed_at,
+             COALESCE(last_copied_at, created_at) AS last_used_at,
+             CASE WHEN image IS NOT NULL THEN length(image) ELSE length(CAST(content AS BLOB)) END AS size_bytes
       FROM clips
       WHERE id = ?
         AND deleted_at IS NULL
@@ -800,7 +859,7 @@ function exportBackup() {
         `SELECT content, type, is_pinned, copy_count, view_count, created_at,
                 last_copied_at, last_viewed_at
          FROM clips
-         WHERE deleted_at IS NULL
+         WHERE deleted_at IS NULL AND image IS NULL
          ORDER BY ${CLIP_LIST_ORDER}`,
       )
       .all(),
@@ -889,7 +948,8 @@ function importBackup(data) {
   db.transaction(() => {
     for (const clip of clips) {
       const content = importText(clip?.content);
-      if (!content) {
+      // Backups carry text only; an "image" row without its picture is skipped.
+      if (!content || clip.type === "image") {
         result.skipped += 1;
         continue;
       }
@@ -974,6 +1034,10 @@ module.exports = {
   CLIP_TYPES,
 
   addClip,
+  addImageClip,
+  getClipImage,
+  getClipThumbnail,
+  getClipForCopy,
   getClips,
   getRecentClips,
   getClip,

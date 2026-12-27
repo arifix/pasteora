@@ -1,25 +1,36 @@
 import { useContext, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { AppWindow, Plus, Trash2, X } from "lucide-react";
 import toast from "react-hot-toast";
 import Sidebar from "../components/Sidebar";
 import PreferenceSection from "../components/parts/PreferenceSection";
 import PreferenceRow from "../components/parts/PreferenceRow";
 import PreferenceToggle from "../components/parts/PreferenceToggle";
 import Select from "../components/parts/PreferenceSelect";
-import CloudBackupSection from "../components/parts/CloudBackupSection";
+import BackupSection from "../components/parts/BackupSection";
 import ConfirmModal from "../components/modal/ConfirmModal";
 import { appContext } from "../contexts/appContext";
 import { formatShortcut, ipcErrorMessage, isMac } from "../utils/helper";
 
-const SHORTCUTS = [
-  "CommandOrControl+Shift+V",
-  "CommandOrControl+Alt+V",
-  "CommandOrControl+Shift+Space",
-  "",
+const HOTKEYS = [
+  {
+    key: "globalShortcut",
+    title: "Open Pasteora",
+    description: "Show the Pasteora window from any app with the search box ready",
+  },
+  {
+    key: "historyMenuShortcut",
+    title: "History menu",
+    description: "Pop up recent clipboard history as a menu and paste the item you pick",
+  },
+  {
+    key: "snippetsMenuShortcut",
+    title: "Snippets menu",
+    description: "Pop up your snippet folders as a menu and paste the snippet you pick",
+  },
 ];
 
 const Preferences = () => {
-  const { settings, updateSetting } = useContext(appContext);
+  const { settings, setSettings, updateSetting } = useContext(appContext);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const os = isMac() ? "macOS" : "your system";
 
@@ -40,6 +51,22 @@ const Preferences = () => {
     }
   };
 
+  const addExcludedApps = async () => {
+    try {
+      setSettings(await window.pasteora.addExcludedApps());
+    } catch (error) {
+      toast.error(ipcErrorMessage(error, "Could not add the app"));
+    }
+  };
+
+  const removeExcludedApp = async (bundleId) => {
+    try {
+      setSettings(await window.pasteora.removeExcludedApp(bundleId));
+    } catch (error) {
+      toast.error(ipcErrorMessage(error, "Could not remove the app"));
+    }
+  };
+
   const clearHistory = async () => {
     try {
       await window.pasteora.clearClips();
@@ -57,6 +84,8 @@ const Preferences = () => {
       </div>
     );
   }
+
+  const shortcutOptions = settings.shortcutOptions ?? [""];
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-canvas text-slate-800">
@@ -88,26 +117,6 @@ const Preferences = () => {
               </Select>
             </PreferenceRow>
             <PreferenceRow
-              title="Quick open shortcut"
-              description={
-                settings.globalShortcut && !settings.globalShortcutActive
-                  ? "This shortcut is used by another app. Choose a different one."
-                  : "Show Pasteora from any app with the search box ready"
-              }
-            >
-              <Select
-                label="Quick open shortcut"
-                value={settings.globalShortcut}
-                onChange={(value) => update("globalShortcut", value)}
-              >
-                {SHORTCUTS.map((shortcut) => (
-                  <option key={shortcut} value={shortcut}>
-                    {formatShortcut(shortcut)}
-                  </option>
-                ))}
-              </Select>
-            </PreferenceRow>
-            <PreferenceRow
               title="Launch at startup"
               description={`Start Pasteora in the background when you log in${isMac() ? "; macOS may require approval" : ""}`}
             >
@@ -128,15 +137,149 @@ const Preferences = () => {
               />
             </PreferenceRow>
           </PreferenceSection>
+
+          <PreferenceSection title="Shortcuts">
+            {HOTKEYS.map(({ key, title, description }) => (
+              <PreferenceRow
+                key={key}
+                title={title}
+                description={
+                  settings[key] && settings.shortcutActive?.[key] === false
+                    ? "This shortcut is used by another app (Clipy?). Choose a different one."
+                    : description
+                }
+              >
+                <Select
+                  label={title}
+                  value={settings[key]}
+                  onChange={(value) => update(key, value)}
+                >
+                  {shortcutOptions.map((shortcut) => (
+                    <option key={shortcut} value={shortcut}>
+                      {formatShortcut(shortcut)}
+                    </option>
+                  ))}
+                </Select>
+              </PreferenceRow>
+            ))}
+          </PreferenceSection>
+
+          <PreferenceSection title="Menu">
+            <PreferenceRow
+              title="Paste after selecting"
+              description={`Picking an item from the menu pastes it into the active app${isMac() ? " (needs Accessibility permission)" : ""}. Hold Shift to only copy; hold ${isMac() ? "Option" : "Alt"} to delete the item from history.`}
+            >
+              <PreferenceToggle
+                label="Paste after selecting"
+                enabled={settings.pasteAfterSelect}
+                onChange={(value) => update("pasteAfterSelect", value)}
+              />
+            </PreferenceRow>
+            <PreferenceRow
+              title="Items in the menu"
+              description="How many recent clipboard items the menu lists"
+            >
+              <Select
+                label="Items in the menu"
+                value={String(settings.menuHistorySize)}
+                onChange={(value) => update("menuHistorySize", Number(value))}
+              >
+                {[20, 50, 100, 200, 300].map((count) => (
+                  <option key={count} value={count}>
+                    {count} items
+                  </option>
+                ))}
+              </Select>
+            </PreferenceRow>
+            <PreferenceRow
+              title="Items shown inline"
+              description="Most recent items placed directly in the menu, before the numbered groups"
+            >
+              <Select
+                label="Items shown inline"
+                value={String(settings.menuInlineItems)}
+                onChange={(value) => update("menuInlineItems", Number(value))}
+              >
+                {[0, 5, 10, 15, 20].map((count) => (
+                  <option key={count} value={count}>
+                    {count === 0 ? "None" : `${count} items`}
+                  </option>
+                ))}
+              </Select>
+            </PreferenceRow>
+            <PreferenceRow
+              title="Items per group"
+              description="How many items each numbered submenu (1 – 10, 11 – 20 …) holds"
+            >
+              <Select
+                label="Items per group"
+                value={String(settings.menuFolderSize)}
+                onChange={(value) => update("menuFolderSize", Number(value))}
+              >
+                {[5, 10, 15, 20, 25, 30].map((count) => (
+                  <option key={count} value={count}>
+                    {count} items
+                  </option>
+                ))}
+              </Select>
+            </PreferenceRow>
+            <PreferenceRow
+              title="Title length"
+              description="Characters of each item shown in the menu"
+            >
+              <Select
+                label="Title length"
+                value={String(settings.menuTitleLength)}
+                onChange={(value) => update("menuTitleLength", Number(value))}
+              >
+                {[20, 30, 40, 50, 60, 80].map((count) => (
+                  <option key={count} value={count}>
+                    {count} characters
+                  </option>
+                ))}
+              </Select>
+            </PreferenceRow>
+            <PreferenceRow
+              title="Number menu items"
+              description="Show 1, 2, 3 … beside items and pick one by pressing its number key"
+            >
+              <PreferenceToggle
+                label="Number menu items"
+                enabled={settings.menuNumbered}
+                onChange={(value) => update("menuNumbered", value)}
+              />
+            </PreferenceRow>
+            <PreferenceRow
+              title="Show previews in the menu"
+              description="Color swatches for color codes and thumbnails for images"
+            >
+              <PreferenceToggle
+                label="Show previews in the menu"
+                enabled={settings.menuShowIcons}
+                onChange={(value) => update("menuShowIcons", value)}
+              />
+            </PreferenceRow>
+          </PreferenceSection>
+
           <PreferenceSection title="Clipboard">
             <PreferenceRow
               title="Clipboard monitoring"
-              description="Automatically save copied text to local history"
+              description="Automatically save copied text and images to local history"
             >
               <PreferenceToggle
                 label="Clipboard monitoring"
                 enabled={settings.clipboardMonitoring}
                 onChange={(value) => update("clipboardMonitoring", value)}
+              />
+            </PreferenceRow>
+            <PreferenceRow
+              title="Save images"
+              description="Keep copied images and screenshots (up to 20 MB each) in history"
+            >
+              <PreferenceToggle
+                label="Save images"
+                enabled={settings.captureImages}
+                onChange={(value) => update("captureImages", value)}
               />
             </PreferenceRow>
             <PreferenceRow
@@ -194,6 +337,57 @@ const Preferences = () => {
               </Select>
             </PreferenceRow>
           </PreferenceSection>
+
+          {isMac() && (
+            <PreferenceSection title="Excluded Apps">
+              <PreferenceRow
+                title="Don't save from these apps"
+                description="Anything copied while one of these apps is in front is not saved to history"
+              >
+                <button
+                  type="button"
+                  onClick={addExcludedApps}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-surface px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add app…
+                </button>
+              </PreferenceRow>
+              {settings.excludedApps?.length ? (
+                <ul>
+                  {settings.excludedApps.map((entry) => (
+                    <li
+                      key={entry.bundleId}
+                      className="flex items-center gap-3 border-b border-slate-100 px-4 py-2.5 last:border-0"
+                    >
+                      <AppWindow className="h-4 w-4 shrink-0 text-slate-400" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm text-slate-800">{entry.name}</p>
+                        <p className="truncate font-mono text-[11px] text-slate-400">
+                          {entry.bundleId}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeExcludedApp(entry.bundleId)}
+                        title={`Stop excluding ${entry.name}`}
+                        aria-label={`Stop excluding ${entry.name}`}
+                        className="rounded-md p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="px-4 py-3 text-xs text-slate-500">
+                  No apps excluded. Password managers that mark copied
+                  passwords as concealed are skipped automatically.
+                </p>
+              )}
+            </PreferenceSection>
+          )}
+
           <PreferenceSection title="Behavior">
             <PreferenceRow
               title="Copy on click"
@@ -216,7 +410,9 @@ const Preferences = () => {
               />
             </PreferenceRow>
           </PreferenceSection>
-          <CloudBackupSection settings={settings} update={update} />
+
+          <BackupSection settings={settings} update={update} onSettings={setSettings} />
+
           <section>
             <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
               Data

@@ -1,12 +1,24 @@
+const crypto = require("crypto");
+const { execFile } = require("child_process");
 const { clipboard } = require("electron");
-const { addClip, enforceClipLimit } = require("./database");
+const { addClip, addImageClip, enforceClipLimit } = require("./database");
 
 let lastClipboard = "";
+let lastImage = null; // Fingerprint of the last image seen on the clipboard.
+let imagePolls = 0;
 let interval = null;
+let checking = false;
 let ignoreDuplicates = true;
 let skipSensitive = true;
+let captureImages = true;
+let excludedBundleIds = new Set();
 let maxHistory = 500;
 const MAX_CLIP_BYTES = 2 * 1024 * 1024;
+// Stored PNGs are capped at 20 MiB; larger screenshots are not captured.
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_SOURCE_BYTES = 200 * 1024 * 1024;
+const THUMBNAIL_WIDTH = 480;
+const IMAGE_POLL_EVERY = 3;
 
 // Password managers and other apps mark secrets they put on the pasteboard with
 // these types (see nspasteboard.org). Clipboard managers must not record them.
@@ -71,6 +83,37 @@ function hasPrivatePasteboardType() {
   });
 }
 
+const HTML_TAG =
+  /<(html|head|body|div|span|p|a|ul|ol|li|img|section|article|header|footer|main|nav|form|input|button|table|tr|td|script|style|h[1-6])\b/i;
+
+const SQL_STATEMENT =
+  /^\s*(?:SELECT\s[\s\S]+?\sFROM\s|INSERT\s+INTO\s|UPDATE\s+\S+\s+SET\s|DELETE\s+FROM\s|(?:CREATE|ALTER|DROP)\s+(?:TABLE|DATABASE|INDEX|VIEW|SCHEMA)\b|WITH\s+\w+\s+AS\s*\()/i;
+
+const YAML_KEY = /^\s*(?:-\s+)?[A-Za-z_][\w.-]*:(?:\s+\S.*)?$/;
+const YAML_LINE = /^(?:---|\.\.\.|\s*#.*|\s*-\s+\S.*|\s*(?:-\s+)?[A-Za-z_][\w.-]*:(?:\s+\S.*)?)$/;
+
+const CODE_PATTERNS = [
+  /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=/,
+  /\bfunction\s*[\w$]*\s*\(/,
+  /\bclass\s+[A-Z]\w*\s*(?:\(|\{|:|extends\b|implements\b)/,
+  /^\s*import\s+(?:[\w*{}\s,]+\s+from\s+)?['"]/m,
+  /^\s*from\s+[\w.]+\s+import\s+\w/m,
+  /^\s*import\s+[\w.]+\s*$/m,
+  /\brequire\(\s*['"]/,
+  /^\s*export\s+(?:default|const|let|function|class|async|type|interface|\{)/m,
+  /^\s*(?:interface|type)\s+[A-Z]\w*\s*(?:=|\{|<)/m,
+  /\([^)]*\)\s*=>/,
+  /\bawait\s+[\w.]+\(/,
+  /^\s*return\b.*;\s*$/m,
+  /^\s*def\s+\w+\s*\(.*\)\s*(?:->\s*[\w[\]., ]+)?:\s*$/m,
+  /\b(?:public|private|protected)\s+(?:static\s+)?[\w<>[\]]+\s+\w+\s*\(/,
+  /\b(?:void|int|float|double|boolean)\s+\w+\s*[(=;]/,
+  /^#!\/(?:usr\/)?bin\//,
+  /^\s*(?:sudo|npm|npx|yarn|pnpm|git|brew|docker|kubectl|mkdir|curl|wget|pip|cargo)\s+\S/m,
+  /<\?php\b/i,
+  /^\s*\$\w+\s*=/m,
+];
+
 // Detect Clipboard Content Type
 const detectType = (text) => {
   const value = text.trim();
@@ -111,22 +154,36 @@ const detectType = (text) => {
     }
   } catch {}
 
+  // HTML (checked before generic XML so ordinary markup is labelled HTML)
+  if (
+    !/^<\?xml\b/i.test(value) &&
+    (/<!doctype\s+html>/i.test(value) ||
+      (/^</.test(value) && HTML_TAG.test(value)))
+  ) {
+    return "html";
+  }
+
   // XML
   if (
     /^<\?xml\b/i.test(value) ||
-    /^<[a-z][\s\S]*>[\s\S]*<\/[a-z][^>]*>$/i.test(value)
+    /^<([a-z][\w:.-]*)\b[^>]*>[\s\S]*<\/\1\s*>$/i.test(value)
   ) {
     return "xml";
   }
 
-  // HTML
-  if (
-    /<!doctype\s+html>/i.test(value) ||
-    /<(html|head|body|div|span|p|section|article|header|footer|main|form|input|button|table|script|style)\b/i.test(
-      value,
-    )
-  ) {
-    return "html";
+  const lines = value.split(/\r?\n/).filter((line) => line.trim());
+
+  // SQL: a statement, not just a sentence that contains "select" or "update".
+  if (SQL_STATEMENT.test(value)) {
+    return "sql";
+  }
+
+  // YAML: at least two lines, every line a key, list item, comment or
+  // document marker, and at least one key with a nested block or two keys.
+  if (lines.length >= 2 && lines.every((line) => YAML_LINE.test(line))) {
+    const keys = lines.filter((line) => YAML_KEY.test(line)).length;
+    const nested = lines.some((line) => /^\s+/.test(line));
+    if (keys >= 2 || (keys >= 1 && nested)) return "yaml";
   }
 
   // Markdown
@@ -140,46 +197,18 @@ const detectType = (text) => {
     return "markdown";
   }
 
-  // SQL
-  if (
-    /\b(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+DATABASE|CREATE\s+INDEX)\b/i.test(
-      value,
-    )
-  ) {
-    return "sql";
+  // CSV: two or more rows with the same number (≥ 2) of comma-separated
+  // fields. A first line ending in a comma is a greeting ("Hi John,").
+  if (lines.length >= 2 && !/,\s*$/.test(lines[0])) {
+    const columns = lines[0].split(",").length;
+    if (columns >= 2 && lines.every((line) => line.split(",").length === columns))
+      return "csv";
   }
 
-  // YAML
-  if (/^(---\s*)?\n?(?:[A-Za-z_][\w-]*:\s*.+\n?)+$/m.test(value)) {
-    return "yaml";
-  }
-
-  // CSV
-  const lines = value.split(/\r?\n/);
-
-  if (lines.length >= 2 && lines.every((line) => line.split(",").length >= 2)) {
-    return "csv";
-  }
-
-  // Code
-  if (
-    /\b(const|let|var|function|class|import|export|interface|type)\b/.test(
-      value,
-    ) ||
-    /\b(async|await|return|require)\b/.test(value) ||
-    /=>/.test(value) ||
-    /[{};]\s*$/.test(value) ||
-    /^#!\/bin\/(bash|sh)/.test(value) ||
-    /^(sudo|npm|npx|yarn|pnpm|git|cd|mkdir|rm|cp|mv|curl|wget)\s+/m.test(
-      value,
-    ) ||
-    /<\?php\b/i.test(value) ||
-    /\$\w+\s*=/.test(value) ||
-    /\b(def|elif|lambda|from)\b/.test(value) ||
-    /\b(public|private|protected|static|void|int|float|double|boolean)\b/.test(
-      value,
-    )
-  ) {
+  // Code: syntax rather than English keywords, so prose like "Let me know"
+  // or "a private matter" stays text.
+  const codeLines = lines.filter((line) => /[{};]\s*$/.test(line)).length;
+  if (CODE_PATTERNS.some((pattern) => pattern.test(value)) || codeLines >= 2) {
     return "code";
   }
 
@@ -187,46 +216,144 @@ const detectType = (text) => {
   return "text";
 };
 
-// Clipboard Check
-function checkClipboard(onCapture) {
+// ------------------------------------------------------------
+// Images
+// ------------------------------------------------------------
+
+// A cheap fingerprint of the image on the clipboard, so an unchanged image is
+// not decoded and re-encoded on every poll. On macOS the raw pasteboard bytes
+// are hashed; elsewhere the decoded bitmap.
+function imageFingerprint() {
+  let bytes = null;
+  if (process.platform === "darwin") {
+    for (const type of ["public.png", "public.tiff"]) {
+      try {
+        const buffer = clipboard.readBuffer(type);
+        if (buffer?.length) {
+          bytes = buffer;
+          break;
+        }
+      } catch {
+        /* Try the next representation. */
+      }
+    }
+  }
+  if (!bytes) {
+    const image = clipboard.readImage();
+    if (image.isEmpty()) return null;
+    bytes = image.toBitmap();
+  }
+  if (!bytes.length || bytes.length > MAX_IMAGE_SOURCE_BYTES) return null;
+  return crypto.createHash("sha1").update(bytes).digest("hex");
+}
+
+function hasImageFormat() {
   try {
-    const text = clipboard.readText();
+    return clipboard.availableFormats().some((format) => format.startsWith("image/"));
+  } catch {
+    return false;
+  }
+}
 
-    // Empty clipboard
-    if (!text || !text.trim()) {
-      return;
-    }
+function readClipboardImage() {
+  const image = clipboard.readImage();
+  if (image.isEmpty()) return null;
+  const { width, height } = image.getSize();
+  if (!width || !height) return null;
+  const png = image.toPNG();
+  if (png.length > MAX_IMAGE_BYTES) return null;
+  const thumb =
+    width > THUMBNAIL_WIDTH ? image.resize({ width: THUMBNAIL_WIDTH, quality: "good" }) : image;
+  return { png, thumbnail: thumb.toPNG(), width, height };
+}
 
-    // Same clipboard content
-    if (text === lastClipboard) {
-      return;
-    }
+// ------------------------------------------------------------
+// Excluded applications (macOS)
+// ------------------------------------------------------------
 
+// The bundle ID of the frontmost app, via lsappinfo, which needs no
+// Accessibility or Automation permission.
+function frontmostBundleId() {
+  if (process.platform !== "darwin") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile("/usr/bin/lsappinfo", ["front"], { timeout: 1000 }, (error, asn) => {
+      const target = String(asn || "").trim();
+      if (error || !target) return resolve(null);
+      execFile(
+        "/usr/bin/lsappinfo",
+        ["info", "-only", "bundleid", target],
+        { timeout: 1000 },
+        (infoError, output) => {
+          // Prints `bundleID="com.example.App"` (older macOS:
+          // `"CFBundleIdentifier"="com.example.App"`).
+          const match = /(?:bundleID|"CFBundleIdentifier")="([^"]+)"/i.exec(String(output || ""));
+          resolve(infoError || !match ? null : match[1]);
+        },
+      );
+    });
+  });
+}
+
+async function isFromExcludedApp() {
+  if (!excludedBundleIds.size) return false;
+  const bundleId = await frontmostBundleId();
+  return Boolean(bundleId && excludedBundleIds.has(bundleId));
+}
+
+// ------------------------------------------------------------
+// Clipboard Check
+// ------------------------------------------------------------
+
+function finishCapture(result, onCapture) {
+  try {
+    enforceClipLimit(maxHistory);
+  } catch (error) {
+    console.error("Could not enforce clipboard history limit:", error);
+  }
+  if (result) onCapture?.(result);
+}
+
+async function checkClipboard(onCapture) {
+  const text = clipboard.readText();
+
+  if (text && text.trim()) {
+    lastImage = null;
+    if (text === lastClipboard) return;
     lastClipboard = text;
 
-    if (Buffer.byteLength(text, "utf8") > MAX_CLIP_BYTES) {
-      return;
-    }
+    if (Buffer.byteLength(text, "utf8") > MAX_CLIP_BYTES) return;
+    if (hasPrivatePasteboardType()) return;
+    if (skipSensitive && isSensitiveText(text)) return;
+    if (await isFromExcludedApp()) return;
 
-    if (hasPrivatePasteboardType()) {
-      return;
-    }
-
-    if (skipSensitive && isSensitiveText(text)) {
-      return;
-    }
-
-    const result = addClip(text, detectType(text), ignoreDuplicates);
-    try {
-      enforceClipLimit(maxHistory);
-    } catch (error) {
-      console.error("Could not enforce clipboard history limit:", error);
-    }
-
-    if (result) onCapture?.(result);
-  } catch (error) {
-    console.error("Clipboard watcher error:", error.message);
+    finishCapture(addClip(text, detectType(text), ignoreDuplicates), onCapture);
+    return;
   }
+
+  // No text: forget it, so copying the same text again later is captured.
+  lastClipboard = "";
+  if (!captureImages || !hasImageFormat()) {
+    lastImage = null;
+    return;
+  }
+
+  // Re-check an image that is still on the clipboard only every few polls.
+  imagePolls = (imagePolls + 1) % IMAGE_POLL_EVERY;
+  if (lastImage && imagePolls !== 0) return;
+
+  const fingerprint = imageFingerprint();
+  if (!fingerprint || fingerprint === lastImage) return;
+  lastImage = fingerprint;
+
+  if (hasPrivatePasteboardType()) return;
+  if (await isFromExcludedApp()) return;
+
+  const image = readClipboardImage();
+  if (!image) return;
+  finishCapture(
+    addImageClip(image.png, image.thumbnail, image.width, image.height, ignoreDuplicates),
+    onCapture,
+  );
 }
 
 // Start Clipboard Watcher
@@ -235,16 +362,17 @@ function startClipboardWatcher(onCapture) {
     return;
   }
 
-  try {
-    lastClipboard = clipboard.readText();
-  } catch (error) {
-    console.error("Failed to read initial clipboard:", error);
-
-    lastClipboard = "";
-  }
+  // Whatever is on the clipboard now was copied before monitoring started.
+  rememberClipboard();
 
   interval = setInterval(() => {
-    checkClipboard(onCapture);
+    if (checking) return;
+    checking = true;
+    checkClipboard(onCapture)
+      .catch((error) => console.error("Clipboard watcher error:", error.message))
+      .finally(() => {
+        checking = false;
+      });
   }, 500);
 }
 
@@ -269,11 +397,28 @@ function setIgnoreDuplicates(value) {
 function setSkipSensitive(value) {
   skipSensitive = Boolean(value);
 }
+function setCaptureImages(value) {
+  captureImages = Boolean(value);
+}
+function setExcludedApps(apps) {
+  excludedBundleIds = new Set((apps || []).map((app) => app.bundleId));
+}
 function setMaxHistory(value) {
   maxHistory = Math.max(100, Number(value) || 500);
 }
-function setClipboardSnapshot(value) {
-  lastClipboard = String(value ?? "");
+
+// Record what is on the clipboard now (for example after Pasteora itself
+// copied something) so the watcher does not capture it again.
+function rememberClipboard() {
+  try {
+    const text = clipboard.readText();
+    lastClipboard = text && text.trim() ? text : "";
+    lastImage = !lastClipboard && hasImageFormat() ? imageFingerprint() : null;
+  } catch (error) {
+    console.error("Failed to read the clipboard:", error);
+    lastClipboard = "";
+    lastImage = null;
+  }
 }
 
 module.exports = {
@@ -284,6 +429,8 @@ module.exports = {
   isSensitiveText,
   setIgnoreDuplicates,
   setSkipSensitive,
+  setCaptureImages,
+  setExcludedApps,
   setMaxHistory,
-  setClipboardSnapshot,
+  rememberClipboard,
 };

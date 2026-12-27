@@ -6,9 +6,11 @@ organizes saved snippets, and lets you search and reuse recent content.
 
 ## Status
 
-Pasteora is an early-stage MVP. It has no online account, cloud backup, or
-multi-device sync. The profile shown on the Account page is local to this
-installation.
+Pasteora is an early-stage MVP. It has no Pasteora online account and no live
+multi-device sync. Optional daily backups are written to a folder that Google
+Drive, Dropbox, OneDrive or iCloud Drive syncs (see
+[Daily backup](#daily-backup-to-google-drive-or-dropbox)). The profile shown on
+the Account page is local to this installation.
 
 ## Features
 
@@ -20,22 +22,67 @@ installation.
 - Local SQLite history with duplicate grouping, copy/view counts, and pinning.
   Recently used items move to the top.
 - Search across full clip content, type filters, and keyboard navigation
-  (↑/↓ select, Enter copy, ⌘⌫ delete, ⌘F search, Esc close, ⌘1–⌘4 pages).
-- A global quick-open shortcut (⌘⇧V by default; configurable or off).
+  (↑/↓ select, Enter copy, ⇧Enter paste, ⌘⌫ delete, ⌘F search, Esc close,
+  ⌘1–⌘4 pages, ⌘, Preferences).
+- Paste into the previous app: ⇧Enter (or the paste button in the details
+  pane) copies the item, hides Pasteora and, on macOS, sends Command+V to the
+  app you were using. On Windows and Linux the item is copied and the window
+  hidden so you can paste.
+- Three global shortcuts, each configurable or off:
+  - **Open Pasteora** (⌘⇧V): the window, with search focused.
+  - **History menu** (⌃⌘V on macOS, as in Clipy): pops up recent history as a
+    menu from the menu bar icon; pick an item to paste it.
+  - **Snippets menu** (⇧⌘B): the same for snippet folders.
 - Saved snippets organized into folders; any history item can be saved as a
   snippet, and snippets can be moved between folders.
 - Clipboard type detection for text, URLs, email, colors, JSON, XML, HTML,
   Markdown, SQL, YAML, CSV, and code. URLs can be opened in the browser and
   colors show a swatch.
-- System tray menus for recent history and snippets.
-- On macOS, selecting an item from the tray copies it and attempts Command+V in
-  the previously active app.
+- Clipy-style menus (tray and hotkey pop-ups), configurable in Preferences →
+  Menu: how many items the menu lists, how many sit inline before the numbered
+  groups, items per group, title length, numbered items with 1–9/0 key
+  equivalents, full-text tooltips, and color-swatch / image-thumbnail previews.
+- Selecting a menu item copies it and (with **Paste after selecting**, on by
+  default) sends Command+V to the active app on macOS. Hold Shift to do the
+  opposite for one item; hold Option (Alt) to delete the item from history.
+- Image capture: copied images and screenshots (up to 20 MB as PNG) are kept
+  in history with thumbnails, and can be copied or pasted back. Can be turned
+  off under **Save images**.
+- Excluded apps (macOS): nothing copied while a listed app is frontmost is
+  saved. The frontmost app is read with `lsappinfo`, which needs no permission.
+- Clipy snippet import and export: the Snippets page reads and writes Clipy's
+  `snippets.xml` format, so a Clipy library moves over in one step.
 - JSON backup export and import (import merges and skips existing items).
+- Optional daily backup into a Google Drive or Dropbox folder, keeping the last
+  7 days per computer, with restore from any of them.
 - Optional automatic expiry of unused history (1 day to 3 months).
 - Light, dark, and system appearance settings.
 
 Pasteora stores text as copied. Type detection only labels content; it does not
-rewrite it. Images and files are not currently captured as history items.
+rewrite it. Copied files are captured as their names (as text), not as files.
+
+## Daily backup to Google Drive or Dropbox
+
+Pasteora does not sign in to Google or Dropbox and holds no tokens or API keys.
+Instead, in **Preferences → Daily Backup**, you choose a folder that the Google
+Drive for desktop, Dropbox, OneDrive or iCloud Drive app keeps in sync (the
+section lists the ones it finds). Once a day Pasteora writes a snapshot there
+and the sync app uploads it.
+
+- Files: `pasteora-<device>-<YYYY-MM-DD>.json` (one per computer per day, the
+  last 7 kept) and `pasteora-<device>.device.json` (that computer's name).
+  Snapshots are written to a temporary file and renamed, so a half-written file
+  is never synced.
+- A share *link* cannot receive files without the provider's API, so the folder
+  itself is what you share. To use backups on another computer, share the
+  folder from Drive or Dropbox (or sign in to the same account there), choose
+  the same folder in Pasteora, and use **Restore**. Restores merge and skip
+  items you already have.
+- If the folder is missing (the sync app is signed out or a drive is
+  unmounted), the backup is skipped and the error is shown; Pasteora does not
+  recreate the folder somewhere the sync app does not watch.
+- Snapshots hold clipboard text, folders and snippets as plain JSON. Images are
+  not included, to keep daily uploads small.
 
 ## Clipboard capture and retention
 
@@ -50,8 +97,8 @@ when history changes. It does not send clipboard contents to a network service.
 Duplicate grouping is enabled by default. Copying matching text updates the
 existing record's counters and moves it to the top instead of adding another
 row. History is limited by
-the **Maximum history** preference (500 items by default; options are 100, 500,
-1,000, and 5,000). Pinned items are retained when the app enforces the limit.
+the **Maximum history** preference (500 items by default; options range from
+100 to 5,000). Pinned items are retained when the app enforces the limit.
 Unpinned items beyond the limit are removed. If pinned items alone exceed the
 limit, the total can remain above it. Clearing history leaves pinned items in
 place; **Delete all clipboard history** on the Account page also removes pinned
@@ -72,9 +119,10 @@ encrypted by Pasteora.
 
 Clipboard data can contain passwords, private messages, or work information.
 Enable monitoring only if you want Pasteora to retain copied text. Pause it in
-Preferences when needed. Pasteora has no cloud service configured and makes no
-network requests. The UI uses the operating system's own fonts, so no font
-service is contacted at runtime.
+Preferences when needed. Pasteora makes no network requests. Daily backups are
+ordinary files in a folder you choose; whatever syncs that folder (Google Drive,
+Dropbox, ...) uploads them, and they are unencrypted JSON. The UI fonts are
+bundled with the app, so no font service is contacted at runtime.
 
 The SQLite database is stored in Electron's app-specific `userData` directory.
 On macOS and Linux, Pasteora restricts that directory to the current OS user and
@@ -174,7 +222,11 @@ pasteora/
 │   ├── main.js
 │   ├── preload.js
 │   ├── database.js
-│   └── clipboardWatcher.js
+│   ├── clipboardWatcher.js
+│   ├── cloudBackup.js      # snapshot naming, device ID, 7-day retention
+│   ├── folderBackup.js     # daily snapshots in a synced folder
+│   ├── clipySnippets.js    # Clipy snippets.xml import/export
+│   └── menuIcons.js        # color swatches and thumbnails for menus
 ├── src/
 │   ├── components/
 │   ├── contexts/
@@ -231,20 +283,24 @@ load the local `dist/index.html` file.
 
 ## macOS tray paste permission
 
-When an item is selected from the tray, Pasteora copies its text and uses
-`osascript` to send Command+V to the previously active app. macOS may require
+When an item is selected from the tray or a hotkey menu (or with ⇧Enter in the
+window), Pasteora copies it and uses `osascript` to send Command+V to the
+previously active app. macOS may require
 Accessibility permission for Pasteora or `osascript` under **System Settings →
 Privacy & Security → Accessibility**. Without that permission, the text is still
 copied to the clipboard and can be pasted manually.
 
 ## Current limitations
 
-- No online sign-in, cloud backup, or multi-device sync.
-- No encryption of the SQLite database or exported JSON files.
-- Clipboard monitoring captures text only; images and files are not supported.
+- No Pasteora account or live multi-device sync; folder backups are daily
+  snapshots that are merged in on restore, and do not include images.
+- No encryption of the SQLite database, exported JSON files, or backups.
+- Rich text (RTF), PDF and file copies are stored as plain text, not in their
+  original format.
 - Search uses substring matching and is not backed by a full-text index.
 - A formal SQLite migration framework is not yet in place.
-- Clipboard history cannot yet exclude specific source apps.
+- Excluded apps are macOS only. On Linux, the hotkey menus open the window,
+  because Linux trays cannot open a menu programmatically.
 
 ## License
 

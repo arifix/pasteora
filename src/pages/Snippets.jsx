@@ -3,6 +3,8 @@ import {
   Check,
   Copy,
   FileCode2,
+  FileDown,
+  FileUp,
   Folder,
   FolderPlus,
   Pencil,
@@ -18,6 +20,7 @@ import FolderModal from "../components/modal/FolderModal";
 import ConfirmModal from "../components/modal/ConfirmModal";
 import SnippetModal from "../components/modal/SnippetModal";
 import { ipcErrorMessage } from "../utils/helper";
+import { getTypeMeta } from "../lib/typeMeta";
 
 const Snippets = () => {
   const [folders, setFolders] = useState([]);
@@ -48,7 +51,34 @@ const Snippets = () => {
 
   useEffect(() => {
     loadFolders();
+    // Imports and restores from other pages or the main process.
+    return window.pasteora.onSnippetsChanged(loadFolders);
   }, []);
+
+  const importClipy = async () => {
+    try {
+      const result = await window.pasteora.importClipySnippets();
+      if (result.canceled) return;
+      await loadFolders();
+      toast.success(
+        `Imported ${result.folders} ${result.folders === 1 ? "folder" : "folders"} and ${result.snippets} ${result.snippets === 1 ? "snippet" : "snippets"}` +
+          (result.skipped ? ` (${result.skipped} already present)` : ""),
+        { duration: 4000 },
+      );
+    } catch (error) {
+      toast.error(ipcErrorMessage(error, "Could not import Clipy snippets"));
+    }
+  };
+
+  const exportClipy = async () => {
+    try {
+      const result = await window.pasteora.exportClipySnippets();
+      if (!result.canceled)
+        toast.success(`Exported ${result.snippets} snippets in Clipy format`);
+    } catch (error) {
+      toast.error(ipcErrorMessage(error, "Could not export snippets"));
+    }
+  };
 
   const handleSaveFolder = async (name, description) => {
     try {
@@ -186,6 +216,25 @@ const Snippets = () => {
             <div className="flex gap-2">
               <button
                 type="button"
+                onClick={importClipy}
+                title="Import a snippets.xml file exported from Clipy"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-surface px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <FileDown className="h-4 w-4" />
+                Import from Clipy
+              </button>
+              <button
+                type="button"
+                onClick={exportClipy}
+                disabled={!snippets.length}
+                title="Save snippets as XML that Clipy can import"
+                aria-label="Export snippets for Clipy"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-surface px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <FileUp className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setEditingFolder(null);
                   setFolderModalOpen(true);
@@ -300,14 +349,20 @@ const Snippets = () => {
               </div>
               {visibleSnippets.length ? (
                 <div className="grid gap-3 xl:grid-cols-2">
-                  {visibleSnippets.map((snippet) => (
+                  {visibleSnippets.map((snippet) => {
+                    const meta = getTypeMeta(snippet.type);
+                    const TypeIcon = meta.icon;
+                    return (
                     <article
                       key={snippet.id}
                       className="group overflow-hidden rounded-xl border border-slate-200 bg-surface transition hover:border-slate-300 hover:shadow-sm"
                     >
                       <div className="flex items-start gap-3 px-4 pb-3 pt-4">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                          <FileCode2 className="h-4 w-4" />
+                        <span
+                          title={meta.label}
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${meta.badge}`}
+                        >
+                          <TypeIcon className={`h-4 w-4 ${meta.accent}`} />
                         </span>
                         <div className="min-w-0 flex-1">
                           <h3 className="truncate text-sm font-semibold text-slate-900">
@@ -356,7 +411,8 @@ const Snippets = () => {
                         </button>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="flex min-h-[360px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-surface px-6 text-center">

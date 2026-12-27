@@ -31,6 +31,3 @@ release
 *.db-wal
 *.db-shm
 pasteora-backup-*.json
-
-# Google OAuth client for Drive backup (developer-provided, not committed)
-electron/google-oauth.json

@@ -2,6 +2,7 @@ import { Copy, Pin, PinOff, Trash2, Check } from "lucide-react";
 import { memo, useState } from "react";
 import toast from "react-hot-toast";
 import { getTypeMeta } from "../../lib/typeMeta";
+import { useClipThumbnail } from "../../hooks/useClipImage";
 import {
   truncate,
   formatRelativeTime,
@@ -20,6 +21,8 @@ const ClipboardCard = ({ item, active, onSelect }) => {
   const lines = item.lineCount;
   const swatch = item.type === "color" ? cssColor(item.preview) : null;
   const prose = PROSE_TYPES.has(item.type);
+  const isImage = item.type === "image";
+  const thumbnail = useClipThumbnail(item.id, isImage);
 
   const handleCopy = (e) => {
     e.stopPropagation();
@@ -87,19 +90,35 @@ const ClipboardCard = ({ item, active, onSelect }) => {
         </span>
       </div>
 
-      <p
-        className={`mt-3 line-clamp-3 whitespace-pre-wrap leading-relaxed ${
-          prose
-            ? "break-words text-[13.5px] text-slate-800"
-            : "break-all rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700"
-        }`}
-      >
-        {truncate(item.preview, 180)}
-      </p>
+      {isImage ? (
+        <div className="mt-3 flex h-28 items-center justify-center overflow-hidden rounded-lg border border-slate-100 bg-slate-50">
+          {thumbnail && (
+            <img
+              src={thumbnail}
+              alt={item.preview}
+              draggable={false}
+              className="max-h-full max-w-full object-contain"
+            />
+          )}
+        </div>
+      ) : (
+        <p
+          className={`mt-3 line-clamp-3 whitespace-pre-wrap leading-relaxed ${
+            prose
+              ? "break-words text-[13.5px] text-slate-800"
+              : "break-all rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700"
+          }`}
+        >
+          {truncate(item.preview, 180)}
+        </p>
+      )}
 
       <div className="mt-2.5 flex h-7 items-center justify-between">
         <span className="text-[11px] tabular-nums text-slate-400">
-          {lines} {lines === 1 ? "line" : "lines"} · {formatByteCount(item.sizeBytes)}
+          {isImage
+            ? item.preview.replace(/^Image\s*/, "")
+            : `${lines} ${lines === 1 ? "line" : "lines"}`}{" "}
+          · {formatByteCount(item.sizeBytes)}
           {item.copy_count > 1 && <> · copied {item.copy_count}×</>}
         </span>
         <div className="flex items-center gap-1 opacity-0 transition group-hover:opacity-100 group-aria-selected:opacity-100">

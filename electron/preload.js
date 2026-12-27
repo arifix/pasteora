@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld("pasteora", {
   getClip: (id) => ipcRenderer.invoke("clips:get-one", id),
   searchClips: (query) => ipcRenderer.invoke("clips:search", query),
   copyClip: (id) => ipcRenderer.invoke("clips:copy", id),
+  pasteClip: (id) => ipcRenderer.invoke("clips:paste", id),
+  getClipThumbnail: (id) => ipcRenderer.invoke("clips:thumbnail", id),
+  getClipImage: (id) => ipcRenderer.invoke("clips:image", id),
   deleteClip: (id) => ipcRenderer.invoke("clips:delete", id),
   deleteAllClips: () => ipcRenderer.invoke("clips:delete-all"),
   clearClips: () => ipcRenderer.invoke("clips:clear"),
@@ -55,12 +58,22 @@ contextBridge.exposeInMainWorld("pasteora", {
   // DATA
   exportData: () => ipcRenderer.invoke("data:export"),
   importData: () => ipcRenderer.invoke("data:import"),
+  importClipySnippets: () => ipcRenderer.invoke("snippets:import-clipy"),
+  exportClipySnippets: () => ipcRenderer.invoke("snippets:export-clipy"),
+  onSnippetsChanged: subscribe("snippets:changed"),
 
-  // CLOUD BACKUP (Google Drive)
-  backupStatus: () => ipcRenderer.invoke("backup:status"),
-  connectBackup: () => ipcRenderer.invoke("backup:connect"),
-  disconnectBackup: () => ipcRenderer.invoke("backup:disconnect"),
+  // EXCLUDED APPS (macOS)
+  addExcludedApps: () => ipcRenderer.invoke("exclusions:add"),
+  removeExcludedApp: (bundleId) =>
+    ipcRenderer.invoke("exclusions:remove", bundleId),
+
+  // DAILY BACKUP to a synced folder (Google Drive, Dropbox, ...)
+  detectSyncFolders: () => ipcRenderer.invoke("backup:detect"),
+  chooseBackupFolder: (startIndex = null) =>
+    ipcRenderer.invoke("backup:choose-folder", startIndex),
+  forgetBackupFolder: () => ipcRenderer.invoke("backup:forget-folder"),
+  openBackupFolder: () => ipcRenderer.invoke("backup:open-folder"),
   runBackup: () => ipcRenderer.invoke("backup:run"),
   listBackups: () => ipcRenderer.invoke("backup:list"),
-  restoreBackup: (fileId) => ipcRenderer.invoke("backup:restore", fileId),
+  restoreBackup: (file) => ipcRenderer.invoke("backup:restore", file),
 });

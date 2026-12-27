@@ -11,6 +11,7 @@ import {
   List,
   Pin,
   LayoutGrid,
+  Image as ImageIcon,
 } from "lucide-react";
 
 // Clipboard Type Metadata
@@ -97,6 +98,13 @@ export const TYPE_META = {
     icon: FileSpreadsheet,
     accent: "text-green-600",
     badge: "bg-green-50 text-green-600 border-green-200",
+  },
+
+  image: {
+    label: "Image",
+    icon: ImageIcon,
+    accent: "text-fuchsia-600",
+    badge: "bg-fuchsia-50 text-fuchsia-600 border-fuchsia-200",
   },
 
   // Less common types are still detected by detectType(),
@@ -226,12 +234,18 @@ export const FILTER_META = {
     label: "CSV",
     icon: FileSpreadsheet,
   },
+
+  image: {
+    label: "Images",
+    icon: ImageIcon,
+  },
 };
 
 // Sidebar Filter Order
 export const FILTER_ORDER = [
   "all",
   "pinned",
+  "image",
   "text",
   "url",
   "code",
