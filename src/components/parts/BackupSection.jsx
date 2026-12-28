@@ -25,9 +25,9 @@ const buttonClass =
 // A YYYY-MM-DD stamp shown as a friendly local date.
 const formatDate = (stamp) =>
   new Date(`${stamp}T00:00:00`).toLocaleDateString(undefined, {
-    weekday: "short",
     month: "short",
     day: "numeric",
+    year: "numeric"
   });
 
 // Daily backups into a folder that Google Drive, Dropbox, OneDrive or iCloud

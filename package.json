@@ -2,6 +2,7 @@
   "name": "Pasteora",
   "version": "1.1.0",
   "description": "Clipboard app by Arif Khan",
+  "license": "GPL-3.0-or-later",
   "main": "electron/main.js",
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",

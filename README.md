@@ -304,4 +304,23 @@ copied to the clipboard and can be pasted manually.
 
 ## License
 
-TBD.
+Pasteora is free and open-source software, licensed under the
+[GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later).
+
+You are free to:
+
+- **Use** it for any purpose, personal or commercial, at no cost.
+- **Download and share** copies with anyone.
+- **Study and modify** the source code.
+- **Build new apps** based on it and distribute them.
+
+The one condition: if you distribute Pasteora or anything built from it, you
+must release your source code under the same GPL license, keep the copyright
+notices, and say what you changed. This keeps Pasteora and every version built
+from it free for everyone.
+
+Copyright (C) 2026 Arif Khan
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) file for details.
