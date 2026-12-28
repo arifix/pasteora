@@ -12,6 +12,39 @@ Drive, Dropbox, OneDrive or iCloud Drive syncs (see
 [Daily backup](#daily-backup-to-google-drive-or-dropbox)). The profile shown on
 the Account page is local to this installation.
 
+## Download and install
+
+Pasteora currently ships for **macOS**. Download the latest DMG from the
+[Releases page](https://github.com/arifix/pasteora/releases/latest):
+
+| Your Mac | File |
+|---|---|
+| Apple Silicon (M1 and later) | `Pasteora-<version>-arm64.dmg` |
+| Intel | `Pasteora-<version>-x64.dmg` |
+
+To check which one you have, open the Apple menu → **About This Mac**: "Chip: Apple M…"
+means Apple Silicon, "Processor: Intel…" means Intel.
+
+1. Open the DMG and drag **Pasteora** into **Applications**.
+2. Open Pasteora from Applications.
+
+Pasteora is not yet signed with an Apple Developer ID or notarized, so the first
+time you open it macOS blocks it with a message such as *"Pasteora" cannot be
+opened* or *Apple could not verify "Pasteora"*. To allow it:
+
+- Click **Done** (or **OK**), open **System Settings → Privacy & Security**,
+  scroll down to the message about Pasteora and click **Open Anyway**, then
+  confirm. You only need to do this once per version.
+- Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Pasteora.app`
+
+If you want Pasteora to paste into other apps for you, grant it Accessibility
+permission (see [macOS tray paste permission](#macos-tray-paste-permission)).
+Because builds are not Developer ID signed, macOS may ask again after you
+install a new version.
+
+Windows and Linux builds are not published yet; you can run Pasteora on those
+platforms from source (see [Development](#development)).
+
 ## Features
 
 - Automatic text clipboard monitoring, which can be paused from the sidebar,
@@ -271,11 +304,16 @@ Create a production UI build:
 npm run build
 ```
 
-Package a macOS DMG:
+Package macOS DMGs (Apple Silicon and Intel) into `release/`:
 
 ```bash
 npm run package:mac
 ```
+
+Native modules (`better-sqlite3`, `fsevents`) are approved to run their install
+scripts through the `allowScripts` field in `package.json`. If you upgrade
+either package, approve the new version with
+`npm install-scripts approve better-sqlite3 fsevents`.
 
 Pasteora is an Electron desktop application, not a regular browser app. In
 development, the renderer is served from `http://127.0.0.1:5173`; packaged builds
@@ -301,6 +339,13 @@ copied to the clipboard and can be pasted manually.
 - A formal SQLite migration framework is not yet in place.
 - Excluded apps are macOS only. On Linux, the hotkey menus open the window,
   because Linux trays cannot open a menu programmatically.
+
+## Feedback and contributing
+
+Bug reports and feature requests are welcome in
+[GitHub Issues](https://github.com/arifix/pasteora/issues). Pull requests are
+welcome too; by contributing you agree that your contribution is licensed under
+the same GPL-3.0-or-later license.
 
 ## License
 
